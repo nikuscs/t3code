@@ -16,6 +16,7 @@ import * as Stream from "effect/Stream";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 import {
+  type EnvironmentRpcFailure,
   type EnvironmentRpcInput,
   type EnvironmentRpcSuccess,
   request,
@@ -27,6 +28,7 @@ import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import { createProject, deleteProject, updateProject } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -70,6 +72,13 @@ function writtenFilePaths(
     ),
   );
 }
+
+type FileActionTag =
+  | typeof WS_METHODS.projectsCreateEntry
+  | typeof WS_METHODS.projectsMoveEntry
+  | typeof WS_METHODS.projectsCopyEntry
+  | typeof WS_METHODS.projectsTrashEntries
+  | typeof WS_METHODS.projectsDiscardChanges;
 
 export class ScratchProjectNotLoadedError extends Schema.TaggedError<ScratchProjectNotLoadedError>()(
   "ScratchProjectNotLoadedError",
@@ -127,6 +136,45 @@ export function createProjectEnvironmentAtoms<R, E>(
     mode: "serial" as const,
     key: ({ environmentId, input }: { environmentId: string; input: { projectId: string } }) =>
       JSON.stringify([environmentId, input.projectId]),
+  };
+  // File actions share one serial lane per workspace, so a move and a delete of the
+  // path it vacated always land in the order the user made them.
+  const fileActionConcurrency = {
+    mode: "serial" as const,
+    key: ({ environmentId, input }: { environmentId: string; input: { cwd: string } }) =>
+      JSON.stringify([environmentId, input.cwd]),
+  };
+  // Chips and previews cache what a path held; a file action changes what it holds now.
+  const fileActionCommand = <TTag extends FileActionTag>(
+    label: string,
+    tag: TTag,
+    touchedPaths: (
+      input: EnvironmentRpcInput<TTag>,
+      result: EnvironmentRpcSuccess<TTag>,
+    ) => ReadonlyArray<string>,
+  ) => {
+    const touched = (input: EnvironmentRpcInput<TTag>, result: EnvironmentRpcSuccess<TTag>) => [
+      ...new Set(
+        touchedPaths(input, result).map((path) => resolveWorkspaceFilePath(path, input.cwd)),
+      ),
+    ];
+    return createEnvironmentRpcCommand(runtime, {
+      label,
+      tag,
+      scheduler: fileScheduler,
+      concurrency: fileActionConcurrency,
+      execute: (input) =>
+        requestGuarded(tag, input).pipe(
+          // Every file action's error union carries the authorization error.
+          Effect.mapError((error) => error as EnvironmentRpcFailure<TTag>),
+          Effect.tap((result) => Effect.forEach(touched(input, result), fileMetadata.invalidate)),
+        ),
+      onSuccess: ({ environmentId, input }, registry, result) =>
+        Effect.sync(() => {
+          for (const path of touched(input, result))
+            fileMetadata.refreshPath(environmentId, path, registry);
+        }),
+    });
   };
   return {
     fileMetadata: fileMetadata.metadata,
@@ -239,6 +287,35 @@ export function createProjectEnvironmentAtoms<R, E>(
       tag: WS_METHODS.projectsCreateFromThread,
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
+    }),
+    createEntry: fileActionCommand(
+      "environment-data:projects:create-entry",
+      WS_METHODS.projectsCreateEntry,
+      (_input, result) => [result.relativePath],
+    ),
+    moveEntry: fileActionCommand(
+      "environment-data:projects:move-entry",
+      WS_METHODS.projectsMoveEntry,
+      (input, result) => [input.relativePath, result.relativePath],
+    ),
+    copyEntry: fileActionCommand(
+      "environment-data:projects:copy-entry",
+      WS_METHODS.projectsCopyEntry,
+      (_input, result) => [result.relativePath],
+    ),
+    trashEntries: fileActionCommand(
+      "environment-data:projects:trash-entries",
+      WS_METHODS.projectsTrashEntries,
+      (input) => input.relativePaths,
+    ),
+    discardChanges: fileActionCommand(
+      "environment-data:projects:discard-changes",
+      WS_METHODS.projectsDiscardChanges,
+      (input) => (input.dryRun ? [] : input.relativePaths),
+    ),
+    entryChanges: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:projects:entry-changes",
+      tag: WS_METHODS.subscribeProjectEntryChanges,
     }),
     writeFile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:write-file",

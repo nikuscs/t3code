@@ -326,6 +326,17 @@ import {
   ProjectWriteFileError,
   ProjectWriteFileInput,
   ProjectWriteFileResult,
+  ProjectCopyEntryInput,
+  ProjectCreateEntryInput,
+  ProjectDiscardChangesInput,
+  ProjectDiscardChangesResult,
+  ProjectEntryChangesEvent,
+  ProjectEntryChangesInput,
+  ProjectFileActionError,
+  ProjectFileActionResult,
+  ProjectMoveEntryInput,
+  ProjectTrashEntriesInput,
+  ProjectTrashEntriesResult,
 } from "./project.ts";
 import {
   TerminalAttachInput,
@@ -510,6 +521,11 @@ export const WS_METHODS = {
   projectsSearchContents: "projects.searchContents",
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
+  projectsCreateEntry: "projects.createEntry",
+  projectsMoveEntry: "projects.moveEntry",
+  projectsCopyEntry: "projects.copyEntry",
+  projectsTrashEntries: "projects.trashEntries",
+  projectsDiscardChanges: "projects.discardChanges",
   projectsMutate: "projects.mutate",
   projectsEnsureScratch: "projects.ensureScratch",
   projectsCreateNew: "projects.createNew",
@@ -753,6 +769,7 @@ export const WS_METHODS = {
   projectCloneCancel: "projectClone.cancel",
   projectCloneRetry: "projectClone.retry",
   subscribeProjectClones: "subscribeProjectClones",
+  subscribeProjectEntryChanges: "subscribeProjectEntryChanges",
 
   subscribeVcsStatus: "subscribeVcsStatus",
   subscribeVcsBranch: "subscribeVcsBranch",
@@ -1758,6 +1775,48 @@ const WsProjectsWriteFileRpc = Rpc.make(WS_METHODS.projectsWriteFile, {
   payload: ProjectWriteFileInput,
   success: ProjectWriteFileResult,
   error: Schema.Union([ProjectWriteFileError, EnvironmentAuthorizationError]),
+});
+
+const ProjectFileActionRpcError = Schema.Union([
+  ProjectFileActionError,
+  EnvironmentAuthorizationError,
+]);
+
+const WsProjectsCreateEntryRpc = Rpc.make(WS_METHODS.projectsCreateEntry, {
+  payload: ProjectCreateEntryInput,
+  success: ProjectFileActionResult,
+  error: ProjectFileActionRpcError,
+});
+
+const WsProjectsMoveEntryRpc = Rpc.make(WS_METHODS.projectsMoveEntry, {
+  payload: ProjectMoveEntryInput,
+  success: ProjectFileActionResult,
+  error: ProjectFileActionRpcError,
+});
+
+const WsProjectsCopyEntryRpc = Rpc.make(WS_METHODS.projectsCopyEntry, {
+  payload: ProjectCopyEntryInput,
+  success: ProjectFileActionResult,
+  error: ProjectFileActionRpcError,
+});
+
+const WsProjectsTrashEntriesRpc = Rpc.make(WS_METHODS.projectsTrashEntries, {
+  payload: ProjectTrashEntriesInput,
+  success: ProjectTrashEntriesResult,
+  error: ProjectFileActionRpcError,
+});
+
+const WsProjectsDiscardChangesRpc = Rpc.make(WS_METHODS.projectsDiscardChanges, {
+  payload: ProjectDiscardChangesInput,
+  success: ProjectDiscardChangesResult,
+  error: ProjectFileActionRpcError,
+});
+
+const WsSubscribeProjectEntryChangesRpc = Rpc.make(WS_METHODS.subscribeProjectEntryChanges, {
+  payload: ProjectEntryChangesInput,
+  success: ProjectEntryChangesEvent,
+  error: EnvironmentAuthorizationError,
+  stream: true,
 });
 
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
@@ -2773,6 +2832,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsCreateFromThreadRpc,
   WsThreadsMoveWorkspaceRpc,
   WsProjectsWriteFileRpc,
+  WsProjectsCreateEntryRpc,
+  WsProjectsMoveEntryRpc,
+  WsProjectsCopyEntryRpc,
+  WsProjectsTrashEntriesRpc,
+  WsProjectsDiscardChangesRpc,
+  WsSubscribeProjectEntryChangesRpc,
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,

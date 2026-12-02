@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type {
   ContextMenuItem,
@@ -16,14 +15,11 @@ import {
   type FileContextMenuTarget,
   useFileContextMenu,
 } from "~/fileContextMenu";
-import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
-import { m } from "~/i18n/messages";
 import { readLocalApi } from "~/localApi";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { toastManager } from "~/components/ui/toast";
 
 import { entriesWithChanges } from "../files/fileActions.logic";
-import { useFileActions } from "../files/useFileActions";
+import { copyTextWithToast, useFileActions } from "../files/useFileActions";
 
 export interface DiffEntry {
   /** As the diff names it: repository-relative, or absolute for some tool-call diffs. */
@@ -123,16 +119,7 @@ export function useDiffEntryContextMenu(input: {
         case "copy-path":
         case "copy-relative-path": {
           const text = clicked === "copy-path" ? absolutePath : workspacePath;
-          if (text === null) return;
-          try {
-            await writeTextToClipboard(text);
-          } catch (error) {
-            toastManager.add({
-              type: "error",
-              title: gt`Failed to copy path`,
-              description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-            });
-          }
+          if (text !== null) await copyTextWithToast(text, gt`Failed to copy path`);
           return;
         }
         case "discard":
@@ -145,5 +132,5 @@ export function useDiffEntryContextMenu(input: {
     });
   };
 
-  return { dialog: fileActions.dialog, show };
+  return { show };
 }

@@ -1,4 +1,5 @@
 import { EnvironmentId, type ProjectEntry } from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
@@ -51,10 +52,17 @@ vi.mock("~/fileContextMenu", () => ({
 const downloadFile = vi.fn();
 vi.mock("./useFileDownload", () => ({ useFileDownload: () => downloadFile }));
 vi.mock("~/hooks/useWorkspaceMutationRefresh", () => ({ useWorkspaceMutationRefresh: () => {} }));
-vi.mock("~/state/session", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/state/session")>()),
-  useEnvironmentScope: () => true,
-}));
+const canWriteAtom = Atom.make(true);
+vi.mock("~/state/projects", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/projects")>();
+  return {
+    ...actual,
+    projectEnvironment: {
+      ...actual.projectEnvironment,
+      createEntry: { ...actual.projectEnvironment.createEntry, permissionAtom: () => canWriteAtom },
+    },
+  };
+});
 
 function findTreeRow(path: string): HTMLElement | null {
   for (const host of document.querySelectorAll("*")) {
@@ -197,11 +205,7 @@ describe("FileBrowserPanel", () => {
     row.focus();
     await userEvent.keyboard("{F2}");
     const field = page.getByRole("textbox", { name: "New name for README.md" });
-    await expect.element(field).toHaveFocus();
-    const input = field.element() as HTMLInputElement;
-    expect([input.selectionStart, input.selectionEnd]).toEqual([0, "README".length]);
-    await userEvent.fill(field, "src");
-    await expect.element(page.getByRole("alert")).toBeVisible();
+    await expect.element(field).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(field).not.toBeInTheDocument();
   });

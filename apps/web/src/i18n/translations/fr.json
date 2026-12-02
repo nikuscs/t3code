@@ -6430,6 +6430,7 @@
     ]
   ],
   "e45dcf348dd8213e": "Cette connexion ne peut pas modifier les fils.",
+  "4cf9f622f256004d": "Dossier de travail introuvable",
   "4a57287a5c4bd4c6": "Préparation de la machine",
   "0d6d366bbbfd7ebe": "Retour en arrière dans la conversation",
   "5fe8a6634a3529f6": "Envoi des commentaires",
@@ -6514,6 +6515,9 @@
   "e4bcec8832791e02": "Échec de l’ouverture du projet",
   "2ec3448d40aa5a90": "Impossible d’ajouter le projet",
   "5082405bb2a3d920": "Cette connexion ne peut pas ajouter de projets.",
+  "fcd156036dc2d6e9": "Impossible de changer l’espace de travail.",
+  "a4c53bf5d0a7ed47": "Dossier du projet mis à jour",
+  "89b07083f1587c13": "Espace de travail de la conversation mis à jour",
   "e6aeb62f76f62ea7": "Nom du dépôt incomplet",
   "981cff7e9d5799b3": "Échec de la recherche du dépôt",
   "24f2dbfdf9fed41a": "Clonage indisponible",
@@ -6526,6 +6530,8 @@
   "ad9786acbc987855": "Créer un dépôt privé",
   "6e384a750c45e36f": ["Créer un dépôt privé sur ", ["host"]],
   "8fba2e6a4e322633": ["Votre compte ", ["host"]],
+  "e7bd97e7e42f893c": "Choisir un dossier de travail",
+  "39db243430e8a76e": "Utiliser ce dossier",
   "afeb64b247fd2852": "Créer et cloner",
   "5af4328e261126f1": "Cloner",
   "81afb4e119ef782b": "Créer et ajouter",
@@ -6536,6 +6542,7 @@
   "e830dd7964291ac8": "Mettez à jour le serveur pour l’activer.",
   "e42d269c5e4530d6": "Impossible d’exécuter la commande",
   "e0e454ea066773e1": "Une erreur inattendue s’est produite.",
+  "58dcadb35e8e5fce": "Choisissez un dossier sur la machine de la conversation.",
   "cf90179b9f9ca510": "Impossible d’ajouter le projet WSL",
   "8d2f1c8737f1706f": "Démarrez le backend WSL correspondant, puis choisissez à nouveau le dossier.",
   "8d74df14454ea6d5": "Choisissez un dossier dans l’environnement où le dépôt est cloné.",
@@ -6543,6 +6550,7 @@
   "50438f6f8c6a1bfd": "Créer",
   "034129c5fe38c1ab": ["Créer (", ["shortcut"], ")"],
   "b3c32a92bdd14224": [["action"], " (Enter)"],
+  "3d7f0127e2fee356": "Enregistrement…",
   "3de978c3bdd21ee5": "Clonage",
   "a43f59dc4c63b58f": "Basculer",
   "31b2ff2fd55d999b": "Sélectionner",
@@ -8384,6 +8392,7 @@
   "3c857a9759c68dc6": "Régénération…",
   "a63790d180d14271": "Régénérer le titre",
   "9d28d58651b90271": "Marquer comme non lu",
+  "37217296b2d03faf": "Déplacer vers un projet…",
   "73b1134b02efda15": "Continuer sur une autre machine…",
   "c3f232dde5df8094": "Afficher tous les projets",
   "67e4f470a455ad23": ["Filtrer par ", ["project"]],
@@ -10655,6 +10664,20 @@
   ],
   "92347683e33e9f02": "Rediriger vers cette machine, pour toute app ici",
   "3c7763243445b28d": "Arrêter le serveur",
+  "98221e86b713e652": "Vérification…",
+  "82bae19370780d87": "Vérifier à nouveau",
+  "16a8dea865f34121": "Projet de destination",
+  "0ee67c40e79362f8": "Dossier de travail introuvable",
+  "32cfc1bf9dd250a7": "Changer le dossier du projet",
+  "23e7449cfd05fb45": "Choisir un dossier",
+  "9f7c800f44d9f94c": "Continuer sans projet",
+  "8c9cb890056dbc1b": "Déplacer la conversation vers un projet",
+  "2df76011417604dd": "Cette conversation continuera dans un dossier vide. Son historique reste ici.",
+  "9ed416604a3e6a5f": "L’historique de la conversation est conservé. Les fichiers restent dans leur dossier actuel.",
+  "6837963e9a802a65": "Dossier actuel",
+  "cf13d3cec58613fb": "Aucun projet",
+  "7ac4455553fe632a": "Continuer",
+  "dbdefddd97dbdbac": "Déplacer le fil",
   "2eb5dc55455e0d27": "(réponse vide)",
   "afe99176d9110617": "Créer un fork depuis cette réponse",
   "11fc20f20336b19a": "Répondre à cette réponse",
@@ -11610,7 +11633,6 @@
   "0ed43d49be8a8631": "État du relais indisponible",
   "2972f2817ea47c52": "Connexion…",
   "8ac7383058617d75": "Disponible",
-  "98221e86b713e652": "Vérification…",
   "4e2581faaf504db5": "Vérification de l’état du relais",
   "26f1c8878ff5e122": "Ajout…",
   "b7839c9072cf0aa7": "Ajouter une route",
@@ -11721,7 +11743,6 @@
     ". T3 Code transmet votre réponse au processus SSH local et la garde en mémoire pour la réutiliser avec cet hôte. T3 Code ne l’écrit pas sur le disque."
   ],
   "1c26f62937f27d39": "Des clés SSH peuvent remplacer un mot de passe, mais votre serveur peut toujours exiger un code de vérification.",
-  "7ac4455553fe632a": "Continuer",
   "542ef10ed251b050": "Délai dépassé pour la commande de pliage.",
   "f3e4e502366e1243": "Impossible de changer la position de pliage.",
   "0529864c1b04faee": "Commandes de pliage Android",
@@ -11850,13 +11871,11 @@
   "fe07417ad744e88c": "Accès des agents",
   "aef0117743a4cfda": "Activer le hub d’appareils",
   "3e49cb6102c735e1": "Autoriser les agents à contrôler les appareils",
-  "3d7f0127e2fee356": "Enregistrement…",
   "bb13948928f4ce11": "Installation…",
   "f2a8281b4b9a0ea7": "Installation du hub d’appareils…",
   "6167b12a3a0fa3de": "Démarrage du hub d’appareils…",
   "ddca2d2d63ab2f5e": "Mise à jour du hub d’appareils…",
   "c56f3a08b145b57d": "Le hub d’appareils est prêt.",
-  "82bae19370780d87": "Vérifier à nouveau",
   "991c8c9cf2049469": "Installation des outils de l’agent…",
   "d29cec697cb73237": "Démarrage des outils de l’agent…",
   "ac676312546f0910": "Mise à jour de l’accès des agents…",
@@ -11997,6 +12016,9 @@
   "da8a86d407f89058": "Développer tous les dossiers",
   "7e23a7462deca63c": "Supprimé",
   "9aea542ec6a53fc9": "Ajouté",
+  "65969e9e095c969e": "Ouvrir le fichier",
+  "abd263217b93c3fc": "Afficher dans Fichiers",
+  "a96c8598ac960564": "Abandonner les modifications",
   "3f2254956e8df58c": "Afficher la source Mermaid",
   "c7734d64c9da374f": "Afficher le diagramme rendu",
   "2677b2dcc81ecb76": "Afficher la source",
@@ -12128,12 +12150,24 @@
   "56d3f4a265db57b9": "Actualisation…",
   "17b6d4a362afabc4": "Actualiser les fichiers",
   "3e7ac644de5ef747": "Rechercher des fichiers",
+  "bc07d30416a69397": "Nom invalide",
+  "26a950b130709204": ["Nouveau nom pour ", ["name"]],
+  "da538f16f19de0d3": "Chargement…",
+  "5216fc94fd008e45": "Nouveau fichier…",
+  "cb436f3a8331e433": "Nouveau dossier…",
+  "c7cd550c62c262b2": "Couper",
+  "0a84a5b80719e644": "Copier",
+  "57a7f305194880b5": "Coller",
+  "11899bea4c1b6aed": "Dupliquer",
+  "73d28359cd450c43": "Renommer…",
+  "ecb27e0039c14788": "Supprimer",
   "c505637f45050dc1": "Ouvrir l’aperçu",
   "9b06e8601b5b3727": "Copier la mention",
   "b0e67819483ba238": "Échec de la copie de la mention",
   "95acc5776c80a51d": "Ouvrez une discussion pour ce projet et réessayez.",
   "b5c3bd0f05b3cde3": "La discussion n’est pas prête à recevoir une saisie pour le moment.",
-  "da538f16f19de0d3": "Chargement…",
+  "8e999a3e77c6d9cc": "Nouveau fichier",
+  "b746ff89419e03ef": "Nouveau dossier",
   "4a60f865b23293c1": ["Rechercher dans les fichiers de ", ["projectName"]],
   "2a318dcf1e4415f9": [["error"], " Cliquez pour réessayer."],
   "2610f6db57c5e312": ["Fichiers de ", ["projectName"]],
@@ -12440,6 +12474,40 @@
   "6040bfe66c32b5d2": "Échec de la requête sur l’espace de travail.",
   "ba30c99f384b47e2": ["'", ["path"], "' n’existe pas."],
   "889dc706634b035f": "Impossible de charger le dossier.",
+  "653d8588931f10ec": "Échec de l’action sur le fichier",
+  "52888bc9ebf64578": "Supprimer définitivement ?",
+  "181f43c329f8b0a7": "Le serveur ne dispose pas de corbeille ; ces éléments seront supprimés définitivement. Cette action est irréversible.",
+  "73d4efe966e0ead0": ["Déplacé vers ", ["name"]],
+  "de2eef544f4f46d1": "Annuler",
+  "f050370d802379ea": ["Copié vers ", ["name"]],
+  "54cc409f4767ddae": ["Supprimer ", ["name"], " ?"],
+  "7a9366a43a125510": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Supprimer ", ["count"], " élément ?"],
+        "other": ["Supprimer ", ["count"], " éléments ?"]
+      }
+    ]
+  ],
+  "c9281c5310278f19": "Vous pouvez restaurer les éléments supprimés depuis la corbeille du serveur.",
+  "a994d4e4accede16": "Supprimé",
+  "34f608b3d2119a80": "Déplacé dans la corbeille du serveur",
+  "f55b6ff564b7d437": ["Annuler les modifications dans ", ["name"], " ?"],
+  "4362d799889244e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Annuler les modifications dans ", ["count"], " fichier ?"],
+        "other": ["Annuler les modifications dans ", ["count"], " fichiers ?"]
+      }
+    ]
+  ],
+  "945fe18b39ee3ead": "Les fichiers suivis reviennent à leur dernier commit. Les nouveaux fichiers indexés ou non suivis sont déplacés dans la corbeille du serveur.",
+  "6ae6f38495c2a2e3": "Aucune modification à annuler",
+  "441ceede8ec971fe": "Modifications annulées",
   "5b1c5de444b1e917": "Impossible de télécharger le fichier",
   "d498e8e9a32fe62b": "Impossible de joindre le serveur.",
   "0f6d03b1323bca27": "Une erreur s’est produite. Réessayez.",
@@ -13183,7 +13251,6 @@
   "bb4618e0ce4f63fd": "Erreur réseau",
   "c434c1207160aeb8": "Afficher dans le Finder",
   "7049e87ccfd8354b": "Afficher dans l’Explorateur de fichiers",
-  "abd263217b93c3fc": "Afficher dans Fichiers",
   "a15d8f497c773044": "Adresse DNS introuvable",
   "e56ce431ecd565b8": "Connexion refusée",
   "eda8db4e1c5c3623": "Impossible d’atteindre ce port sur l’environnement",
@@ -21770,7 +21837,6 @@
   "a88a5f313dac798f": "Enregistré",
   "842d1da3568f931c": ["Les modifications s’appliquent à ", ["destination"]],
   "e9c2ea712df2dc1c": "Abandonner les modifications en attente",
-  "a96c8598ac960564": "Abandonner les modifications",
   "94bad292dda970dc": "Relancer les enregistrements échoués",
   "444207c5e39fb191": "Prix de modèles personnalisés",
   "551ebfb727b3c9a4": "Les prix et correspondances s’appliquent à toute l’utilisation passée et future des environnements sélectionnés.",
@@ -22326,106 +22392,5 @@
   "8a7fde7c3ead39fc": "Guide de revue prêt",
   "6d7f7e9d1c304fbf": "Échec du guide de revue",
   "3c0251c48f1b09b1": "Ouvrir le guide",
-  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue",
-  "4cf9f622f256004d": "Dossier de travail introuvable",
-  "fcd156036dc2d6e9": "Impossible de changer l’espace de travail.",
-  "a4c53bf5d0a7ed47": "Dossier du projet mis à jour",
-  "89b07083f1587c13": "Espace de travail de la conversation mis à jour",
-  "e7bd97e7e42f893c": "Choisir un dossier de travail",
-  "39db243430e8a76e": "Utiliser ce dossier",
-  "58dcadb35e8e5fce": "Choisissez un dossier sur la machine de la conversation.",
-  "37217296b2d03faf": "Déplacer vers un projet…",
-  "16a8dea865f34121": "Projet de destination",
-  "0ee67c40e79362f8": "Dossier de travail introuvable",
-  "32cfc1bf9dd250a7": "Changer le dossier du projet",
-  "23e7449cfd05fb45": "Choisir un dossier",
-  "9f7c800f44d9f94c": "Continuer sans projet",
-  "8c9cb890056dbc1b": "Déplacer la conversation vers un projet",
-  "2df76011417604dd": "Cette conversation continuera dans un dossier vide. Son historique reste ici.",
-  "9ed416604a3e6a5f": "L’historique de la conversation est conservé. Les fichiers restent dans leur dossier actuel.",
-  "6837963e9a802a65": "Dossier actuel",
-  "cf13d3cec58613fb": "Aucun projet",
-  "dbdefddd97dbdbac": "Déplacer le fil",
-  "65969e9e095c969e": "Open file",
-  "c81158e7a46eb453": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["and ", ["count"], " more"],
-        "other": ["and ", ["count"], " more"]
-      }
-    ]
-  ],
-  "2b64128e567cf711": "A name is required.",
-  "1b86345f9f24f5e3": [["name"], " already exists here."],
-  "731fe07c7668680b": [["name"], " isn't a valid name."],
-  "5216fc94fd008e45": "New File…",
-  "cb436f3a8331e433": "New Folder…",
-  "c7cd550c62c262b2": "Cut",
-  "0a84a5b80719e644": "Copy",
-  "57a7f305194880b5": "Paste",
-  "11899bea4c1b6aed": "Duplicate",
-  "73d28359cd450c43": "Rename…",
-  "ecb27e0039c14788": "Delete",
-  "8e999a3e77c6d9cc": "New file",
-  "b746ff89419e03ef": "New folder",
-  "26a950b130709204": ["New name for ", ["name"]],
-  "0674144adf13a38d": "New folder name",
-  "520f7e4a70399cc1": "New file name",
-  "653d8588931f10ec": "File action failed",
-  "73d4efe966e0ead0": ["Moved to ", ["name"]],
-  "de2eef544f4f46d1": "Undo",
-  "f050370d802379ea": ["Copied to ", ["name"]],
-  "54cc409f4767ddae": ["Delete ", ["name"], "?"],
-  "7a9366a43a125510": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Delete ", ["count"], " item?"],
-        "other": ["Delete ", ["count"], " items?"]
-      }
-    ]
-  ],
-  "f55b6ff564b7d437": ["Discard changes in ", ["name"], "?"],
-  "e490cd46c0be4185": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Discard changes in ", ["count"], " item?"],
-        "other": ["Discard changes in ", ["count"], " items?"]
-      }
-    ]
-  ],
-  "6f84676cc7743e5d": "You can restore deleted items from the Trash.",
-  "f57ea5fc5cc3c944": "Move to Trash",
-  "52888bc9ebf64578": "Delete permanently?",
-  "e7630be7b7f1bdcf": "This computer has no Trash, so these items will be deleted permanently. This can't be undone.",
-  "ae51229185d4513f": "Delete permanently",
-  "a994d4e4accede16": "Deleted",
-  "2cbbd30782f839ce": "Moved to the Trash",
-  "6ae6f38495c2a2e3": "No changes to discard",
-  "282d154ebe3718d9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " changed file goes back to its last commit."],
-        "other": [["count"], " changed files go back to their last commit."]
-      }
-    ]
-  ],
-  "8a05d6cac4ada6ff": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " untracked file moves to the Trash."],
-        "other": [["count"], " untracked files move to the Trash."]
-      }
-    ]
-  ],
-  "441ceede8ec971fe": "Discarded changes"
+  "f105ebba00bd4f07": "Impossible de démarrer un guide de revue"
 }

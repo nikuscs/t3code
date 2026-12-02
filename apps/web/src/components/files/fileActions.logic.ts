@@ -1,27 +1,8 @@
-export type EntryNameProblem = "empty" | "reserved" | "invalid-character" | "whitespace" | "taken";
+import type { KeybindingShortcut } from "@t3tools/contracts";
 
-const INVALID_NAME_CHARACTER = /[/\\\0]/;
-
-/** Mirrors the server's checks so the inline field can explain a bad name before submitting. */
-export function entryNameProblem(
-  name: string,
-  siblingNames: ReadonlySet<string>,
-  currentName?: string,
-): EntryNameProblem | null {
-  if (name.length === 0 || name.trim().length === 0) return "empty";
-  if (name === "." || name === "..") return "reserved";
-  if (INVALID_NAME_CHARACTER.test(name)) return "invalid-character";
-  if (name !== name.trim()) return "whitespace";
-  if (name !== currentName && siblingNames.has(name)) return "taken";
-  return null;
-}
-
-/** The stem of a file name, so typing replaces `name` and keeps `.ext`, as in VS Code. */
-export function entryNameSelectionEnd(name: string, isDirectory: boolean): number {
-  if (isDirectory) return name.length;
-  const dot = name.lastIndexOf(".");
-  return dot > 0 ? dot : name.length;
-}
+import { resolveDiffPathForWorkspace } from "~/diffFileActions";
+import { formatShortcutLabel } from "~/keybindings";
+import { isMacPlatform } from "~/lib/utils";
 
 export function parentPath(path: string): string {
   const slash = path.lastIndexOf("/");
@@ -61,26 +42,15 @@ export function entriesWithChanges(
   });
 }
 
-/** Maps repository-relative paths onto a workspace inside that repository. */
-export function workspaceRelativeChangedFiles(
+export function changedFilesForWorkspace(
   repositoryFiles: readonly string[],
   repositoryRoot: string,
   workspaceRoot: string,
 ): Set<string> {
-  // Git reports real paths; on macOS `/tmp` and `/var` are links into `/private`.
-  const normalize = (value: string) =>
-    value
-      .replace(/\\/g, "/")
-      .replace(/\/+$/, "")
-      .replace(/^\/private(?=\/(?:tmp|var|etc)\/)/, "");
-  const root = normalize(repositoryRoot);
-  const workspace = normalize(workspaceRoot);
-  if (workspace !== root && !workspace.startsWith(`${root}/`)) return new Set();
-  const prefix = workspace === root ? "" : `${workspace.slice(root.length + 1)}/`;
   const files = new Set<string>();
-  for (const file of repositoryFiles) {
-    if (prefix === "") files.add(file);
-    else if (file.startsWith(prefix)) files.add(file.slice(prefix.length));
+  for (const filePath of repositoryFiles) {
+    const relative = resolveDiffPathForWorkspace({ filePath, workspaceRoot, repositoryRoot });
+    if (relative !== null) files.add(relative);
   }
   return files;
 }
@@ -110,7 +80,6 @@ export function fileTreeShortcutAction(
 ): FileTreeShortcutAction | null {
   const mod = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
   const plain = !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
-  if (plain && event.key === "F2") return "rename";
   if (
     mac
       ? mod && !event.altKey && !event.shiftKey && event.key === "Backspace"
@@ -127,21 +96,37 @@ export function fileTreeShortcutAction(
   return null;
 }
 
-export function fileTreeShortcutHint(action: FileTreeShortcutAction, mac: boolean): string {
-  switch (action) {
-    case "rename":
-      return "F2";
-    case "delete":
-      return mac ? "⌘⌫" : "Delete";
-    case "cut":
-      return mac ? "⌘X" : "Ctrl+X";
-    case "copy":
-      return mac ? "⌘C" : "Ctrl+C";
-    case "paste":
-      return mac ? "⌘V" : "Ctrl+V";
-    case "copy-path":
-      return mac ? "⌥⌘C" : "Ctrl+Alt+C";
-    case "copy-relative-path":
-      return mac ? "⌥⇧⌘C" : "Ctrl+Alt+Shift+C";
-  }
+const shortcut = (
+  key: string,
+  mods: Partial<Omit<KeybindingShortcut, "key">> = {},
+): KeybindingShortcut => ({
+  key,
+  metaKey: false,
+  ctrlKey: false,
+  shiftKey: false,
+  altKey: false,
+  modKey: false,
+  ...mods,
+});
+
+const SHORTCUTS: Record<Exclude<FileTreeShortcutAction, "delete">, KeybindingShortcut> = {
+  rename: shortcut("f2"),
+  cut: shortcut("x", { modKey: true }),
+  copy: shortcut("c", { modKey: true }),
+  paste: shortcut("v", { modKey: true }),
+  "copy-path": shortcut("c", { modKey: true, altKey: true }),
+  "copy-relative-path": shortcut("c", { modKey: true, altKey: true, shiftKey: true }),
+};
+
+export function fileTreeShortcutHint(
+  action: FileTreeShortcutAction,
+  platform = navigator.platform,
+): string {
+  const binding =
+    action === "delete"
+      ? isMacPlatform(platform)
+        ? shortcut("backspace", { modKey: true })
+        : shortcut("delete")
+      : SHORTCUTS[action];
+  return formatShortcutLabel(binding, platform);
 }

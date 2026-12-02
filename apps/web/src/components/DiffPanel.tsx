@@ -37,7 +37,7 @@ import { useOpenInPreferredEditor } from "../editorPreferences";
 import { type FileContextMenuTarget } from "../fileContextMenu";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { useDiffEntryContextMenu } from "./diffs/useDiffEntryContextMenu";
-import { workspaceRelativeChangedFiles } from "./files/fileActions.logic";
+import { changedFilesForWorkspace } from "./files/fileActions.logic";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import {
   joinDiffFilePath,
@@ -1035,7 +1035,7 @@ export default function DiffPanel({
     cwd: activeCwd,
     changedFiles:
       gitStatusQuery.data?.isRepo && activeCwd
-        ? workspaceRelativeChangedFiles(
+        ? changedFilesForWorkspace(
             gitStatusQuery.data.workingTree.files.map((file) => file.path),
             gitStatusQuery.data.workingTree.rootPath ?? activeCwd,
             activeCwd,
@@ -1956,7 +1956,6 @@ export default function DiffPanel({
           </div>
         </>
       )}
-      {diffEntryMenu.dialog}
     </DiffPanelShell>
   );
 }

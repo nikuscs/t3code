@@ -1,17 +1,11 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { contextMenuSourceOf } from "../../contextMenuSource";
-import { m } from "~/i18n/messages";
+import { useContextMenuPointer } from "../../contextMenuSource";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import type {
   ContextMenuItem as TreeContextMenuItem,
   ContextMenuOpenContext as TreeContextMenuOpenContext,
+  FileTreeRenameEvent,
 } from "@pierre/trees";
-import type {
-  ContextMenuItem,
-  ContextMenuSource,
-  EnvironmentId,
-  ProjectEntry,
-} from "@t3tools/contracts";
+import type { ContextMenuItem, EnvironmentId, ProjectEntry } from "@t3tools/contracts";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
@@ -19,14 +13,12 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon, FilePlusIcon, FolderPlusIcon } from "lucide-react";
-import { useAtomMount, useAtomSubscribe } from "@effect/atom-react";
 import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupInput } from "~/components/ui/input-group";
 import { toastManager } from "~/components/ui/toast";
 import { useComposerHandleContext } from "~/composerHandleContext";
-import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
 import { useWorkspaceMutationRefresh } from "~/hooks/useWorkspaceMutationRefresh";
@@ -55,24 +47,20 @@ import { loadFileAncestors } from "./loadFileAncestors";
 import { useDirectoryEntries } from "./useDirectoryEntries";
 import { useFileDownload } from "./useFileDownload";
 import { useProjectPathSearch } from "~/state/queries";
-import { projectEnvironment } from "~/state/projects";
 import { useEnvironmentQuery } from "~/state/query";
 import { vcsEnvironment } from "~/state/vcs";
 import {
   baseName,
+  changedFilesForWorkspace,
   entriesWithChanges,
-  entryNameProblem,
   fileTreeShortcutAction,
   fileTreeShortcutHint,
-  type EntryNameProblem,
   type FileTreeShortcutAction,
   joinPath,
   parentPath,
-  workspaceRelativeChangedFiles,
 } from "./fileActions.logic";
 import { useFileClipboard } from "./fileClipboard";
-import { InlineEntryNameField } from "./InlineEntryNameField";
-import { type FileActionTarget, useFileActions } from "./useFileActions";
+import { copyTextWithToast, type FileActionTarget, useFileActions } from "./useFileActions";
 import { isMacPlatform } from "~/lib/utils";
 import { type PreviewAction, subscribePreviewAction } from "../preview/previewActionBus";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -99,13 +87,6 @@ function treePath(entry: ProjectEntry): string {
   return entry.kind === "directory" ? `${entry.path}/` : entry.path;
 }
 
-type InlineEdit =
-  | { readonly mode: "rename"; readonly path: string; readonly kind: ProjectEntry["kind"] }
-  | { readonly mode: "create"; readonly parent: string; readonly kind: ProjectEntry["kind"] };
-
-// The row a new entry's name field covers; a space sorts it first among its siblings.
-const PENDING_ENTRY_NAME = " ";
-
 type TreeMenuAction =
   | "new-file"
   | "new-folder"
@@ -117,6 +98,20 @@ type TreeMenuAction =
   | "rename"
   | "delete"
   | "discard";
+
+const TREE_MENU_ACTION_IDS: ReadonlySet<string> = new Set<TreeMenuAction | "copy-path">([
+  "new-file",
+  "new-folder",
+  "cut",
+  "copy",
+  "paste",
+  "duplicate",
+  "copy-path",
+  "copy-relative-path",
+  "rename",
+  "delete",
+  "discard",
+]);
 
 function RefreshFilesButton(props: { isPending: boolean; onRefresh: () => void }) {
   const gt = useGT();
@@ -249,15 +244,8 @@ export default function FileBrowserPanel({
   } = useDirectoryEntries(environmentId, cwd);
   const [query, setQuery] = useState("");
   const [expandAll, setExpandAll] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [inlineEdit, setInlineEdit] = useState<InlineEdit | null>(null);
-  // A path a file action created or moved, selected once the refreshed listing holds it.
-  const pendingRevealRef = useRef<string | null>(null);
-  const pendingEntry: ProjectEntry | null =
-    inlineEdit?.mode === "create"
-      ? { path: joinPath(inlineEdit.parent, PENDING_ENTRY_NAME), kind: inlineEdit.kind }
-      : null;
-  const listedEntries = pendingEntry ? [...directoryEntries, pendingEntry] : directoryEntries;
+  const [reconcileTick, setReconcileTick] = useState(0);
+  const lastReconcileTickRef = useRef(0);
   const pathSearch = useProjectPathSearch(
     { environmentId, cwd: hostFolder ? null : cwd, query: query.slice(0, 256) },
     200,
@@ -265,7 +253,7 @@ export default function FileBrowserPanel({
     messages,
   );
   const { entries, entryKinds, treePaths, directoryPaths, expandableDirectoryPaths } =
-    buildTreeEntries(listedEntries, pathSearch.entries, pathSearch.isPending, query);
+    buildTreeEntries(directoryEntries, pathSearch.entries, pathSearch.isPending, query);
   const entryKindsRef = useRef(entryKinds);
   const previousTreePathsRef = useRef<readonly string[] | null>(null);
   const syncingSelectionRef = useRef(false);
@@ -274,37 +262,73 @@ export default function FileBrowserPanel({
   // Tree path of the revealed row. Folders restored or loaded later insert rows above it, so each
   // path update scrolls to it again until the user takes over the scroll position.
   const followedRevealRef = useRef<string | null>(null);
-
-  // Shadow-DOM row rects are unreliable; capture the composed contextmenu event's viewport position.
-  const contextMenuPointerRef = useRef<{
-    x: number;
-    y: number;
-    at: number;
-    source: ContextMenuSource;
+  const pendingCreateRef = useRef<{
+    readonly placeholder: string;
+    readonly kind: ProjectEntry["kind"];
   } | null>(null);
-  // Pierre keeps the first options it was given; the menu handler is defined further down.
-  const openEntryMenuRef = useRef<
-    (item: TreeContextMenuItem, context: TreeContextMenuOpenContext) => void
-  >((_item, context) => context.close());
+  const contextMenuPointer = useContextMenuPointer();
 
   const loadingDirectoriesRef = useRef(loadingDirectories);
   const revalidateDirectory = useStableCallback(revalidate);
   const dragMention = createFileTreeDragMentionController(
     hostFolder ? { mentionPath: (path: string) => joinHostPath(cwd, path) } : {},
   );
+
+  const mac = isMacPlatform(navigator.platform);
+  const clipboard = useFileClipboard(environmentId, cwd);
+  const gitStatus = useEnvironmentQuery(
+    hostFolder ? null : vcsEnvironment.status({ environmentId, input: { cwd } }),
+  );
+  const changedFiles = gitStatus.data?.isRepo
+    ? changedFilesForWorkspace(
+        gitStatus.data.workingTree.files.map((file) => file.path),
+        gitStatus.data.workingTree.rootPath ?? cwd,
+        cwd,
+      )
+    : new Set<string>();
+
+  const fileActions = useFileActions({
+    environmentId,
+    cwd,
+    onChanged: refresh,
+    ...(onEntryMoved ? { onMoved: onEntryMoved } : {}),
+  });
+  const writable = fileActions.canWrite && !hostFolder;
+
+  const handleCanRename = useStableCallback(() => writable);
+  const handleRenameError = useStableCallback((message: string) => {
+    toastManager.add({
+      type: "error",
+      title: gt`Invalid name`,
+      description: message,
+    });
+  });
+  const handleRename = useStableCallback((event: FileTreeRenameEvent) => {
+    const pending = pendingCreateRef.current;
+    if (pending !== null && pending.placeholder === event.sourcePath) {
+      pendingCreateRef.current = null;
+      void fileActions
+        .create(parentPath(event.destinationPath), baseName(event.destinationPath), pending.kind)
+        .then((created) => {
+          if (created === null) setReconcileTick((tick) => tick + 1);
+        });
+      return;
+    }
+    void fileActions.rename(event.sourcePath, baseName(event.destinationPath)).then((ok) => {
+      if (!ok) setReconcileTick((tick) => tick + 1);
+    });
+  });
+
   const { model } = useFileTree({
-    composition: {
-      contextMenu: {
-        triggerMode: "right-click",
-        onOpen: (item, context) => openEntryMenuRef.current(item, context),
-      },
-    },
     dragAndDrop: { canDrop: () => false },
     density: "compact",
     fileTreeSearchMode: "hide-non-matches",
     flattenEmptyDirectories: true,
     initialExpansion: "closed",
     icons: T3_PIERRE_ICONS,
+    labels: {
+      renameItem: (name) => gt`New name for ${{ name }}`,
+    },
     onSelectionChange: (selectedPaths) => {
       // Update drag selection even for reveals so subsequent drags cannot use stale paths.
       dragMention.handleSelectionChange(selectedPaths);
@@ -319,6 +343,11 @@ export default function FileBrowserPanel({
       }
     },
     paths: [],
+    renaming: {
+      canRename: handleCanRename,
+      onRename: handleRename,
+      onError: handleRenameError,
+    },
     renderRowDecoration: ({ item, row }) => {
       const path = item.path.replace(/\/$/, "");
       const open = row.kind === "directory" && row.isExpanded;
@@ -332,12 +361,281 @@ export default function FileBrowserPanel({
     onSearchChange: (value) => setQuery(value ?? ""),
     unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- makes the Pierre tree model re-render row decorations when loading directories change
+
+  const entryKindOf = (path: string): ProjectEntry["kind"] =>
+    entryKindsRef.current.get(path) ?? "file";
+  /** The selection when it holds `anchor`, otherwise `anchor` alone, as in VS Code. */
+  const actionTargets = (anchor: string | null): FileActionTarget[] => {
+    const selected = model
+      .getSelectedPaths()
+      .map((path) => path.replace(/\/$/, ""))
+      .filter((path) => path !== "" && path !== pendingCreateRef.current?.placeholder);
+    const paths =
+      anchor === null
+        ? selected
+        : selected.includes(anchor) && selected.length > 1
+          ? selected
+          : [anchor];
+    return paths.map((path) => ({ path, kind: entryKindOf(path) }));
+  };
+  const folderFor = (anchor: string | null) =>
+    anchor === null ? "" : entryKindOf(anchor) === "directory" ? anchor : parentPath(anchor);
+
+  const startCreate = (parent: string, kind: ProjectEntry["kind"]) => {
+    if (!writable) return;
+    if (model.isSearchOpen() || query.trim()) {
+      setQuery("");
+      model.closeSearch();
+    }
+    if (parent !== "") void load(parent);
+    const placeholder = joinPath(parent, " ");
+    const placeholderTreePath = kind === "directory" ? `${placeholder}/` : placeholder;
+    pendingCreateRef.current = { placeholder, kind };
+    if (model.getItem(placeholderTreePath) === null) model.add(placeholderTreePath);
+    model.startRenaming(placeholderTreePath, { removeIfCanceled: true });
+  };
+
+  const runTreeAction = async (
+    action: TreeMenuAction | FileTreeShortcutAction | "copy-path",
+    anchor: string | null,
+  ) => {
+    const targets = actionTargets(anchor);
+    const paths = targets.map((target) => target.path);
+    const first = targets[0];
+    switch (action) {
+      case "new-file":
+      case "new-folder":
+        startCreate(folderFor(anchor), action === "new-file" ? "file" : "directory");
+        return;
+      case "cut":
+      case "copy":
+        if (paths.length > 0 && (action === "copy" || writable))
+          fileActions.copyToClipboard(paths, action);
+        return;
+      case "paste":
+        if (writable) await fileActions.paste(folderFor(anchor ?? first?.path ?? null));
+        return;
+      case "duplicate":
+        if (writable) await fileActions.duplicate(paths);
+        return;
+      case "copy-path":
+        if (paths.length > 0)
+          await copyTextWithToast(
+            paths.map((path) => joinHostPath(cwd, path)).join("\n"),
+            gt`Failed to copy path`,
+          );
+        return;
+      case "copy-relative-path":
+        if (paths.length > 0) await copyTextWithToast(paths.join("\n"), gt`Failed to copy path`);
+        return;
+      case "rename":
+        if (writable && first && targets.length === 1)
+          model.startRenaming(first.kind === "directory" ? `${first.path}/` : first.path);
+        return;
+      case "delete":
+        if (writable && targets.length > 0) await fileActions.trash(targets);
+        return;
+      case "discard":
+        if (writable && targets.length > 0) await fileActions.discard(targets);
+        return;
+    }
+  };
+
+  const fileActionMenuItems = (anchor: string | null) => {
+    const targets = actionTargets(anchor);
+    const hint = (action: FileTreeShortcutAction) => fileTreeShortcutHint(action);
+    const hasTargets = targets.length > 0;
+    const hasChanges =
+      entriesWithChanges(
+        targets.map((target) => target.path),
+        changedFiles,
+      ).length > 0;
+    return {
+      create: [
+        { id: "new-file", label: gt`New File…`, disabled: !writable },
+        { id: "new-folder", label: gt`New Folder…`, disabled: !writable },
+      ],
+      clipboard: [
+        {
+          id: "cut",
+          label: gt({ context: "verb, moves files on paste" })`Cut`,
+          detail: hint("cut"),
+          disabled: !writable || !hasTargets,
+          separatorBefore: true,
+        },
+        {
+          id: "copy",
+          label: gt({ context: "verb, copies files to paste elsewhere" })`Copy`,
+          detail: hint("copy"),
+          disabled: hostFolder || !hasTargets,
+        },
+        {
+          id: "paste",
+          label: gt({ context: "verb, pastes copied files" })`Paste`,
+          detail: hint("paste"),
+          disabled: !writable || clipboard === null,
+        },
+        {
+          id: "duplicate",
+          label: gt({ context: "verb, copies a file next to itself" })`Duplicate`,
+          disabled: !writable || !hasTargets,
+        },
+      ],
+      paths: [
+        {
+          id: "copy-path",
+          label: gt`Copy path`,
+          detail: hint("copy-path"),
+          disabled: !hasTargets,
+          separatorBefore: true,
+        },
+        {
+          id: "copy-relative-path",
+          label: gt`Copy relative path`,
+          detail: hint("copy-relative-path"),
+          disabled: !hasTargets,
+        },
+      ],
+      edit: [
+        {
+          id: "rename",
+          label: gt`Rename…`,
+          detail: hint("rename"),
+          disabled: !writable || targets.length !== 1,
+          separatorBefore: true,
+        },
+        {
+          id: "delete",
+          label: gt({ context: "verb, moves files to the Trash" })`Delete`,
+          detail: hint("delete"),
+          destructive: true,
+          disabled: !writable || !hasTargets,
+        },
+        {
+          id: "discard",
+          label: gt`Discard changes`,
+          destructive: true,
+          disabled: !writable || !hasChanges,
+          separatorBefore: true,
+        },
+      ],
+    } satisfies Record<string, ContextMenuItem[]>;
+  };
+
+  const reportMenuFailure = (result: AsyncResult.AsyncResult<void, unknown>) => {
+    if (AsyncResult.isFailure(result)) throw Cause.squash(result.cause);
+  };
+
+  const showEntryContextMenu = useStableCallback(
+    (item: TreeContextMenuItem, context: TreeContextMenuOpenContext) => {
+      const api = readLocalApi();
+      if (!api) {
+        context.close();
+        return;
+      }
+      const relativePath = item.path.replace(/\/$/, "");
+      if (relativePath === pendingCreateRef.current?.placeholder) {
+        context.close();
+        return;
+      }
+      const mention = serializeComposerFileLink(panelPath(relativePath));
+      const anchorRect = context.anchorElement.getBoundingClientRect();
+      const { pointerIsFresh, position, source } = contextMenuPointer.resolve({
+        x: anchorRect.left,
+        y: anchorRect.bottom,
+      });
+      const fileTarget = {
+        environmentId,
+        filePath: relativePath,
+        workspaceRoot: cwd,
+        isDirectory: item.kind === "directory",
+      };
+      const fileMenuItems = fileContextMenu.buildItems(fileTarget);
+      const canOpenPreview =
+        onOpenFilePreview !== undefined &&
+        entryKindsRef.current.get(relativePath) === "file" &&
+        isMarkdownPreviewFile(relativePath);
+      const menu = fileActionMenuItems(relativePath);
+      const openItems: ContextMenuItem[] = [
+        ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
+        ...fileMenuItems,
+        ...(downloadFile && item.kind !== "directory"
+          ? [{ id: "download", label: gt({ context: "verb, saves a file" })`Download` }]
+          : []),
+      ].map((entry, index) => (index === 0 ? { ...entry, separatorBefore: true } : entry));
+      // The app menu owns focus; the tree's outside-click handler would dismiss it before click.
+      context.close({ restoreFocus: !pointerIsFresh });
+      void settlePromise(async () => {
+        const clicked = await api.contextMenu.show(
+          [
+            ...menu.create,
+            ...openItems,
+            ...menu.clipboard,
+            ...menu.paths,
+            { id: "copy-mention", label: gt`Copy mention` },
+            { id: "add-to-chat", label: gt`Add to chat` },
+            ...menu.edit,
+          ],
+          position,
+          source,
+        );
+        if (clicked === null) return;
+        // Open-with submenu ids are absent from the top-level item list.
+        const isFileMenuAction =
+          fileMenuItems.some((entry) => entry.id === clicked) || clicked.startsWith("editor:");
+        if (isFileMenuAction) {
+          await fileContextMenu.activate(clicked as FileContextMenuAction, fileTarget);
+          return;
+        }
+        if (TREE_MENU_ACTION_IDS.has(clicked)) {
+          await runTreeAction(clicked as TreeMenuAction, relativePath);
+          return;
+        }
+        if (clicked === "open-preview") {
+          onOpenFilePreview?.(panelPath(relativePath));
+          return;
+        }
+        if (clicked === "download") {
+          downloadFile?.(cwd, relativePath);
+          return;
+        }
+        if (clicked === "copy-mention") {
+          await copyTextWithToast(mention, gt`Failed to copy mention`);
+          return;
+        }
+        if (clicked === "add-to-chat") {
+          const composer = composerRef?.current;
+          if (!composer) {
+            toastManager.add({
+              type: "error",
+              title: gt`Unable to add to chat`,
+              description: gt`Open a chat for this project and try again.`,
+            });
+            return;
+          }
+          const inserted = composer.insertTextAtEnd(`${mention} `, { ensureLeadingBoundary: true });
+          if (!inserted) {
+            toastManager.add({
+              type: "error",
+              title: gt`Unable to add to chat`,
+              description: gt`The chat isn't ready to accept input right now.`,
+            });
+          }
+        }
+      }).then(reportMenuFailure);
+    },
+  );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- wires context menu and refreshes row decorations on the imperative Pierre tree model
   useEffect(() => {
-    if (loadingDirectoriesRef.current === loadingDirectories) return;
     loadingDirectoriesRef.current = loadingDirectories;
-    model.setComposition(model.getComposition());
-  }, [loadingDirectories, model]);
+    model.setComposition({
+      contextMenu: {
+        triggerMode: "right-click",
+        onOpen: showEntryContextMenu,
+      },
+    });
+  }, [loadingDirectories, model, showEntryContextMenu]);
   const search = useFileTreeSearch(model);
   // Pierre restores the unfiltered tree when a search has no matches.
   const hasNoSearchMatches = search.value.trim().length > 0 && search.matchingPaths.length === 0;
@@ -486,367 +784,22 @@ export default function FileBrowserPanel({
     if (query.trim()) pathSearch.refresh();
     onRefreshSelectedFile?.();
   };
-  const mac = isMacPlatform(navigator.platform);
-  const fileActions = useFileActions({
-    environmentId,
-    cwd,
-    onChanged: () => refreshDirectories(),
-    onReveal: (path) => {
-      // The refresh only re-reads folders on screen; the destination may be collapsed.
-      revalidate(parentPath(path));
-      void loadFileAncestors(path, load, { signal: new AbortController().signal });
-      pendingRevealRef.current = path;
-    },
-    ...(onEntryMoved ? { onMoved: onEntryMoved } : {}),
-  });
-  const writable = fileActions.canWrite && !hostFolder;
-  const clipboard = useFileClipboard(environmentId, cwd);
-  const gitStatus = useEnvironmentQuery(
-    hostFolder ? null : vcsEnvironment.status({ environmentId, input: { cwd } }),
-  );
-  const changedFiles = gitStatus.data?.isRepo
-    ? workspaceRelativeChangedFiles(
-        gitStatus.data.workingTree.files.map((file) => file.path),
-        gitStatus.data.workingTree.rootPath ?? cwd,
-        cwd,
-      )
-    : new Set<string>();
-
-  // Every connected client refreshes its tree when any of them changes this workspace's files.
-  const entryChangesAtom = projectEnvironment.entryChanges({ environmentId, input: { cwd } });
-  useAtomMount(entryChangesAtom);
-  useAtomSubscribe(entryChangesAtom, (result) => {
-    if (AsyncResult.isSuccess(result)) refreshDirectories();
-  });
-
-  const entryKindOf = (path: string): ProjectEntry["kind"] =>
-    entryKindsRef.current.get(path) ?? "file";
-  /** The selection when it holds `anchor`, otherwise `anchor` alone, as in VS Code. */
-  const actionTargets = (anchor: string | null): FileActionTarget[] => {
-    const selected = model
-      .getSelectedPaths()
-      .map((path) => path.replace(/\/$/, ""))
-      .filter((path) => path !== "" && baseName(path) !== PENDING_ENTRY_NAME);
-    const paths =
-      anchor === null
-        ? selected
-        : selected.includes(anchor) && selected.length > 1
-          ? selected
-          : [anchor];
-    return paths.map((path) => ({ path, kind: entryKindOf(path) }));
-  };
-  const folderFor = (anchor: string | null) =>
-    anchor === null ? "" : entryKindOf(anchor) === "directory" ? anchor : parentPath(anchor);
-
-  const startCreate = (parent: string, kind: ProjectEntry["kind"]) => {
-    if (!writable) return;
-    if (model.isSearchOpen() || query.trim()) closeSearch();
-    if (parent !== "") {
-      void loadFileAncestors(joinPath(parent, PENDING_ENTRY_NAME), load, {
-        signal: new AbortController().signal,
-      });
-      const segments = parent.split("/");
-      for (let index = 1; index <= segments.length; index++) {
-        const folder = model.getItem(`${segments.slice(0, index).join("/")}/`);
-        if (folder && "expand" in folder) folder.expand();
-      }
-    }
-    setInlineEdit({ mode: "create", parent, kind });
-  };
-
-  const nameProblemMessage = (problem: EntryNameProblem, name: string) =>
-    problem === "empty"
-      ? gt`A name is required.`
-      : problem === "taken"
-        ? gt`${{ name }} already exists here.`
-        : gt`${{ name }} isn't a valid name.`;
-
-  const copyText = async (text: string, failureTitle: string) => {
-    try {
-      await writeTextToClipboard(text);
-    } catch (error) {
-      toastManager.add({
-        type: "error",
-        title: failureTitle,
-        description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
-      });
-    }
-  };
-
-  const runTreeAction = async (
-    action: TreeMenuAction | FileTreeShortcutAction | "copy-path",
-    anchor: string | null,
-  ) => {
-    const targets = actionTargets(anchor);
-    const paths = targets.map((target) => target.path);
-    const first = targets[0];
-    switch (action) {
-      case "new-file":
-      case "new-folder":
-        startCreate(folderFor(anchor), action === "new-file" ? "file" : "directory");
-        return;
-      case "cut":
-      case "copy":
-        if (paths.length > 0 && (action === "copy" || writable))
-          fileActions.copyToClipboard(paths, action);
-        return;
-      case "paste":
-        if (writable) await fileActions.paste(folderFor(anchor ?? first?.path ?? null));
-        return;
-      case "duplicate":
-        if (writable) await fileActions.duplicate(paths);
-        return;
-      case "copy-path":
-        if (paths.length > 0)
-          await copyText(
-            paths.map((path) => joinHostPath(cwd, path)).join("\n"),
-            gt`Failed to copy path`,
-          );
-        return;
-      case "copy-relative-path":
-        if (paths.length > 0) await copyText(paths.join("\n"), gt`Failed to copy path`);
-        return;
-      case "rename":
-        if (writable && first && targets.length === 1)
-          setInlineEdit({ mode: "rename", path: first.path, kind: first.kind });
-        return;
-      case "delete":
-        if (writable && targets.length > 0) await fileActions.trash(targets);
-        return;
-      case "discard":
-        if (writable && targets.length > 0) await fileActions.discard(targets);
-        return;
-    }
-  };
-
-  const fileActionMenuItems = (anchor: string | null) => {
-    const targets = actionTargets(anchor);
-    const hint = (action: FileTreeShortcutAction) => fileTreeShortcutHint(action, mac);
-    const hasTargets = targets.length > 0;
-    const hasChanges =
-      entriesWithChanges(
-        targets.map((target) => target.path),
-        changedFiles,
-      ).length > 0;
-    return {
-      create: [
-        { id: "new-file", label: gt`New File…`, disabled: !writable },
-        { id: "new-folder", label: gt`New Folder…`, disabled: !writable },
-      ],
-      clipboard: [
-        {
-          id: "cut",
-          label: gt({ context: "verb, moves files on paste" })`Cut`,
-          detail: hint("cut"),
-          disabled: !writable || !hasTargets,
-          separatorBefore: true,
-        },
-        {
-          id: "copy",
-          label: gt({ context: "verb, copies files to paste elsewhere" })`Copy`,
-          detail: hint("copy"),
-          disabled: hostFolder || !hasTargets,
-        },
-        {
-          id: "paste",
-          label: gt({ context: "verb, pastes copied files" })`Paste`,
-          detail: hint("paste"),
-          disabled: !writable || clipboard === null,
-        },
-        {
-          id: "duplicate",
-          label: gt({ context: "verb, copies a file next to itself" })`Duplicate`,
-          disabled: !writable || !hasTargets,
-        },
-      ],
-      paths: [
-        {
-          id: "copy-path",
-          label: gt`Copy path`,
-          detail: hint("copy-path"),
-          disabled: !hasTargets,
-          separatorBefore: true,
-        },
-        {
-          id: "copy-relative-path",
-          label: gt`Copy relative path`,
-          detail: hint("copy-relative-path"),
-          disabled: !hasTargets,
-        },
-      ],
-      edit: [
-        {
-          id: "rename",
-          label: gt`Rename…`,
-          detail: hint("rename"),
-          disabled: !writable || targets.length !== 1,
-          separatorBefore: true,
-        },
-        {
-          id: "delete",
-          label: gt({ context: "verb, moves files to the Trash" })`Delete`,
-          detail: hint("delete"),
-          destructive: true,
-          disabled: !writable || !hasTargets,
-        },
-        {
-          id: "discard",
-          label: gt`Discard changes`,
-          destructive: true,
-          disabled: !writable || !hasChanges,
-          separatorBefore: true,
-        },
-      ],
-    } satisfies Record<string, ContextMenuItem[]>;
-  };
-  const treeMenuActionIds: ReadonlySet<string> = new Set<TreeMenuAction | "copy-path">([
-    "new-file",
-    "new-folder",
-    "cut",
-    "copy",
-    "paste",
-    "duplicate",
-    "copy-path",
-    "copy-relative-path",
-    "rename",
-    "delete",
-    "discard",
-  ]);
-
-  const contextMenuPosition = (fallback: { x: number; y: number }) => {
-    const pointer = contextMenuPointerRef.current;
-    const pointerIsFresh = pointer !== null && performance.now() - pointer.at < 1000;
-    return {
-      pointerIsFresh,
-      position: pointerIsFresh ? { x: pointer.x, y: pointer.y } : fallback,
-      source: pointerIsFresh ? pointer.source : undefined,
-    };
-  };
-
-  const reportMenuFailure = (result: AsyncResult.AsyncResult<void, unknown>) => {
-    if (AsyncResult.isFailure(result)) throw Cause.squash(result.cause);
-  };
 
   const showBackgroundContextMenu = useStableCallback((x: number, y: number) => {
     const api = readLocalApi();
     if (!api || hostFolder) return;
     const menu = fileActionMenuItems(null);
-    const { position, source } = contextMenuPosition({ x, y });
+    const { position, source } = contextMenuPointer.resolve({ x, y });
     void settlePromise(async () => {
       const clicked = await api.contextMenu.show(
         [...menu.create, { ...menu.clipboard[2]!, separatorBefore: true }],
         position,
         source,
       );
-      if (clicked !== null && treeMenuActionIds.has(clicked))
+      if (clicked !== null && TREE_MENU_ACTION_IDS.has(clicked))
         await runTreeAction(clicked as TreeMenuAction, null);
     }).then(reportMenuFailure);
   });
-
-  const showEntryContextMenu = useStableCallback(
-    (item: TreeContextMenuItem, context: TreeContextMenuOpenContext) => {
-      const api = readLocalApi();
-      if (!api) {
-        context.close();
-        return;
-      }
-      const relativePath = item.path.replace(/\/$/, "");
-      if (baseName(relativePath) === PENDING_ENTRY_NAME) {
-        context.close();
-        return;
-      }
-      const mention = serializeComposerFileLink(panelPath(relativePath));
-      const anchorRect = context.anchorElement.getBoundingClientRect();
-      const { pointerIsFresh, position, source } = contextMenuPosition({
-        x: anchorRect.left,
-        y: anchorRect.bottom,
-      });
-      const fileTarget = {
-        environmentId,
-        filePath: relativePath,
-        workspaceRoot: cwd,
-        isDirectory: item.kind === "directory",
-      };
-      const fileMenuItems = fileContextMenu.buildItems(fileTarget);
-      const canOpenPreview =
-        onOpenFilePreview !== undefined &&
-        entryKindsRef.current.get(relativePath) === "file" &&
-        isMarkdownPreviewFile(relativePath);
-      const menu = fileActionMenuItems(relativePath);
-      const openItems: ContextMenuItem[] = [
-        ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
-        ...fileMenuItems,
-        ...(downloadFile && item.kind !== "directory"
-          ? [{ id: "download", label: gt({ context: "verb, saves a file" })`Download` }]
-          : []),
-      ].map((entry, index) => (index === 0 ? { ...entry, separatorBefore: true } : entry));
-      // The app menu owns focus; the tree's outside-click handler would dismiss it before click.
-      context.close({ restoreFocus: !pointerIsFresh });
-      void settlePromise(async () => {
-        const clicked = await api.contextMenu.show(
-          [
-            ...menu.create,
-            ...openItems,
-            ...menu.clipboard,
-            ...menu.paths,
-            { id: "copy-mention", label: gt`Copy mention` },
-            { id: "add-to-chat", label: gt`Add to chat` },
-            ...menu.edit,
-          ],
-          position,
-          source,
-        );
-        if (clicked === null) return;
-        // Open-with submenu ids are absent from the top-level item list.
-        const isFileMenuAction =
-          fileMenuItems.some((entry) => entry.id === clicked) || clicked.startsWith("editor:");
-        if (isFileMenuAction) {
-          await fileContextMenu.activate(clicked as FileContextMenuAction, fileTarget);
-          return;
-        }
-        if (treeMenuActionIds.has(clicked)) {
-          await runTreeAction(clicked as TreeMenuAction, relativePath);
-          return;
-        }
-        if (clicked === "open-preview") {
-          onOpenFilePreview?.(panelPath(relativePath));
-          return;
-        }
-        if (clicked === "download") {
-          downloadFile?.(cwd, relativePath);
-          return;
-        }
-        if (clicked === "copy-mention") {
-          await copyText(mention, gt`Failed to copy mention`);
-          return;
-        }
-        if (clicked === "add-to-chat") {
-          const composer = composerRef?.current;
-          if (!composer) {
-            toastManager.add({
-              type: "error",
-              title: gt`Unable to add to chat`,
-              description: gt`Open a chat for this project and try again.`,
-            });
-            return;
-          }
-          const inserted = composer.insertTextAtEnd(`${mention} `, { ensureLeadingBoundary: true });
-          if (!inserted) {
-            toastManager.add({
-              type: "error",
-              title: gt`Unable to add to chat`,
-              description: gt`The chat isn't ready to accept input right now.`,
-            });
-          }
-        }
-      }).then(reportMenuFailure);
-    },
-  );
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the Pierre tree model, which keeps its first context-menu callback, the stable menu handler
-  useEffect(() => {
-    openEntryMenuRef.current = showEntryContextMenu;
-  }, [showEntryContextMenu]);
 
   useWorkspaceMutationRefresh({
     mutationId: workspaceMutationId,
@@ -860,7 +813,9 @@ export default function FileBrowserPanel({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- applies tree path changes to the imperative Pierre tree model as a reset or batch update
   useEffect(() => {
     if (!ready) return;
-    if (previousTreePathsRef.current === treePaths) return;
+    const forceReset = lastReconcileTickRef.current !== reconcileTick;
+    lastReconcileTickRef.current = reconcileTick;
+    if (!forceReset && previousTreePathsRef.current === treePaths) return;
     entryKindsRef.current = entryKinds;
     const previousTreePaths = previousTreePathsRef.current;
     previousTreePathsRef.current = treePaths;
@@ -869,21 +824,28 @@ export default function FileBrowserPanel({
       return;
     }
     const updates = buildFileTreePathUpdates(previousTreePaths, treePaths);
-    if (shouldRebuildFileTree(previousTreePaths, treePaths, updates)) {
+    if (forceReset || shouldRebuildFileTree(previousTreePaths, treePaths, updates)) {
       // A reset keeps old search matches, so search closes first and recomputes afterwards.
       const activeSearch = model.isSearchOpen() ? model.getSearchValue() : null;
       if (activeSearch !== null) model.closeSearch();
       model.resetPaths(treePaths, { initialExpandedPaths: [...expandedPathsRef.current] });
       if (activeSearch !== null) model.setSearch(activeSearch);
     } else if (updates.length > 0) {
-      model.batch(updates);
+      const applied = updates.filter((op) =>
+        op.type === "add"
+          ? model.getItem(op.path) === null
+          : op.type === "remove"
+            ? model.getItem(op.path) !== null
+            : true,
+      );
+      if (applied.length > 0) model.batch(applied);
     } else {
       return;
     }
     if (followedRevealRef.current !== null) {
       model.scrollToPath(followedRevealRef.current, { focus: false, offset: "center" });
     }
-  }, [ready, entryKinds, model, treePaths]);
+  }, [ready, entryKinds, model, reconcileTick, treePaths]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expands every directory in the Pierre tree model while expand-all is on and no search is active
   useEffect(() => {
@@ -957,58 +919,13 @@ export default function FileBrowserPanel({
     });
   }, [entryKinds, model, selectedPath, selectedPathRevealId]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- selects an entry a file action created or moved once the refreshed listing puts it in the Pierre tree model
-  useEffect(() => {
-    const path = pendingRevealRef.current;
-    const kind = path === null ? undefined : entryKinds.get(path);
-    if (path === null || kind === undefined) return;
-    const item = model.getItem(kind === "directory" ? `${path}/` : path);
-    if (!item) return;
-    pendingRevealRef.current = null;
-    for (const selected of model.getSelectedPaths()) model.getItem(selected)?.deselect();
-    const segments = path.split("/");
-    for (let index = 1; index < segments.length; index++) {
-      const ancestor = model.getItem(`${segments.slice(0, index).join("/")}/`);
-      if (ancestor && "expand" in ancestor) ancestor.expand();
-    }
-    item.select();
-    model.scrollToPath(item.getPath(), { focus: true, offset: "nearest" });
-  }, [entryKinds, model]);
-
-  const inlineEditTreePath =
-    inlineEdit === null
-      ? null
-      : inlineEdit.mode === "create"
-        ? treePath({ path: joinPath(inlineEdit.parent, PENDING_ENTRY_NAME), kind: inlineEdit.kind })
-        : treePath({ path: inlineEdit.path, kind: inlineEdit.kind });
-  const inlineEditListed = inlineEditTreePath !== null && treePaths.includes(inlineEditTreePath);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the Pierre tree to the row an inline name field covers once that row exists
-  useEffect(() => {
-    if (inlineEditTreePath === null || !inlineEditListed) return;
-    model.scrollToPath(inlineEditTreePath, { focus: false, offset: "nearest" });
-  }, [inlineEditListed, inlineEditTreePath, model]);
-
-  const inlineEditSiblings = new Set(
-    inlineEdit === null
-      ? []
-      : directoryEntries
-          .filter(
-            (entry) =>
-              parentPath(entry.path) ===
-              (inlineEdit.mode === "create" ? inlineEdit.parent : parentPath(inlineEdit.path)),
-          )
-          .map((entry) => baseName(entry.path)),
-  );
-  const restoreTreeFocus = (path: string | null) => {
-    const focusPath = path ?? model.getFocusedPath();
-    if (focusPath) model.scrollToPath(focusPath, { focus: true, offset: "nearest" });
-  };
-
   const handleTreeShortcut = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    const fromTree = event.nativeEvent
-      .composedPath()
-      .some((node) => node instanceof HTMLElement && node.localName === "file-tree-container");
-    if (!fromTree || inlineEdit !== null) return false;
+    const path = event.nativeEvent.composedPath();
+    if (path[0] instanceof HTMLInputElement) return false;
+    const fromTree = path.some(
+      (node) => node instanceof HTMLElement && node.localName === "file-tree-container",
+    );
+    if (!fromTree) return false;
     const action = fileTreeShortcutAction(event, mac);
     if (action === null) return false;
     // Pierre's own row handlers never see these keys, so the tree keeps its focus and selection.
@@ -1021,18 +938,10 @@ export default function FileBrowserPanel({
 
   return (
     <div
-      ref={containerRef}
-      className="relative flex min-h-0 flex-1 flex-col bg-background"
+      className="flex min-h-0 flex-1 flex-col bg-background"
       data-file-browser-panel={`${environmentId}:${cwd}`}
       // Capture runs before the tree's shadow-internal row handler opens the menu.
-      onContextMenuCapture={(event) => {
-        contextMenuPointerRef.current = {
-          x: event.clientX,
-          y: event.clientY,
-          at: event.timeStamp,
-          source: contextMenuSourceOf(event),
-        };
-      }}
+      onContextMenuCapture={(event) => contextMenuPointer.capture(event)}
       // Capture dragstart before the tree selects the row so selection sees the drag flag.
       onDragStartCapture={(event) => dragMention.handleDragStart(event.nativeEvent)}
       onDragEnd={() => dragMention.handleDragEnd((path) => model.getItem(path)?.deselect())}
@@ -1210,45 +1119,6 @@ export default function FileBrowserPanel({
           onPointerOver={titleClippedPierreTreeRow}
         />
       )}
-      {inlineEdit !== null && inlineEditTreePath !== null ? (
-        <InlineEntryNameField
-          key={inlineEditTreePath}
-          containerRef={containerRef}
-          model={model}
-          treePath={inlineEditTreePath}
-          initialName={inlineEdit.mode === "rename" ? baseName(inlineEdit.path) : ""}
-          isDirectory={inlineEdit.kind === "directory"}
-          ariaLabel={
-            inlineEdit.mode === "rename"
-              ? gt`New name for ${{ name: baseName(inlineEdit.path) }}`
-              : inlineEdit.kind === "directory"
-                ? gt`New folder name`
-                : gt`New file name`
-          }
-          problem={(name) => {
-            const problem = entryNameProblem(
-              name,
-              inlineEditSiblings,
-              inlineEdit.mode === "rename" ? baseName(inlineEdit.path) : undefined,
-            );
-            return problem === null ? null : nameProblemMessage(problem, name);
-          }}
-          onCancel={() => {
-            setInlineEdit(null);
-            restoreTreeFocus(inlineEdit.mode === "rename" ? inlineEditTreePath : null);
-          }}
-          onCommit={async (name) => {
-            const landed =
-              inlineEdit.mode === "rename"
-                ? await fileActions.rename(inlineEdit.path, name)
-                : (await fileActions.create(inlineEdit.parent, name, inlineEdit.kind)) !== null;
-            if (!landed) return false;
-            setInlineEdit(null);
-            return true;
-          }}
-        />
-      ) : null}
-      {fileActions.dialog}
     </div>
   );
 }

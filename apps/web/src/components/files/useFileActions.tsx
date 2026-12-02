@@ -1,18 +1,23 @@
-import { AuthFilesystemWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { useAtomValue } from "@effect/atom-react";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
+  settlePromise,
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { part, plural, useGT } from "gt-react";
+import { ProjectFileActionError, type EnvironmentId } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { msg, part, plural, useGT } from "gt-react";
 
 import { toastManager } from "~/components/ui/toast";
 import { stackedThreadToast } from "~/components/ui/toastHelpers";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { m } from "~/i18n/messages";
+import { readLocalApi } from "~/localApi";
 import { projectEnvironment } from "~/state/projects";
-import { useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useFileActionConfirmation } from "./FileActionConfirmDialog";
 import { readFileClipboard, setFileClipboard } from "./fileClipboard";
 import { baseName, joinPath, parentPath, topLevelPaths } from "./fileActions.logic";
 
@@ -21,11 +26,21 @@ export interface FileActionTarget {
   readonly kind: "file" | "directory";
 }
 
+const isProjectFileActionError = Schema.is(ProjectFileActionError);
 const isTrashUnavailable = (error: unknown) =>
-  typeof error === "object" &&
-  error !== null &&
-  "failure" in error &&
-  error.failure === "trash_unavailable";
+  isProjectFileActionError(error) && error.failure === "trash_unavailable";
+
+export async function copyTextWithToast(text: string, failureTitle: string): Promise<void> {
+  try {
+    await writeTextToClipboard(text);
+  } catch (error) {
+    toastManager.add({
+      type: "error",
+      title: failureTitle,
+      description: thrownErrorMessage(error, m) ?? m(msg("An error occurred.")),
+    });
+  }
+}
 
 /**
  * File and folder mutations shared by the Files tree and the Diff list. Destructive ones confirm
@@ -44,9 +59,8 @@ export function useFileActions(input: {
 }) {
   const { environmentId, cwd, onReveal, onChanged, onMoved } = input;
   const gt = useGT();
-  const { dialog, confirm } = useFileActionConfirmation();
   const canWrite =
-    useEnvironmentScope(environmentId, AuthFilesystemWriteScope) &&
+    useAtomValue(projectEnvironment.createEntry.permissionAtom(environmentId)) &&
     environmentId !== null &&
     cwd !== null;
   const options = { reportFailure: false } as const;
@@ -72,6 +86,32 @@ export function useFileActions(input: {
     return null;
   };
 
+  const confirmDestructive = async (message: string) => {
+    const api = readLocalApi();
+    if (!api) return false;
+    const confirmed = await settlePromise(() =>
+      api.dialogs.confirm(message, { variant: "destructive" }),
+    );
+    return confirmed._tag === "Success" && confirmed.value;
+  };
+
+  const runWithTrashFallback = async <A, E>(
+    run: (permanent?: true) => Promise<AtomCommandResult<A, E>>,
+  ) => {
+    let result = await run();
+    if (result._tag === "Failure" && isTrashUnavailable(squashAtomCommandFailure(result))) {
+      const permanently = await confirmDestructive(
+        [
+          gt`Delete permanently?`,
+          gt`The server has no Trash, so these items will be deleted permanently. This can't be undone.`,
+        ].join("\n"),
+      );
+      if (!permanently) return null;
+      result = await run(true);
+    }
+    return settle(result);
+  };
+
   const done = (title: string, revealPath?: string) => {
     onChanged?.();
     if (revealPath !== undefined) onReveal?.(revealPath);
@@ -81,7 +121,6 @@ export function useFileActions(input: {
   if (environmentId === null || cwd === null) {
     const none = async () => {};
     return {
-      dialog,
       canWrite,
       create: async () => null,
       rename: async () => false,
@@ -184,92 +223,58 @@ export function useFileActions(input: {
     );
   };
 
-  const confirmationTitle = (verb: "delete" | "discard", paths: readonly string[]) => {
-    const name = baseName(paths[0]!);
-    const count = paths.length;
-    if (verb === "delete")
-      return count === 1
-        ? gt`Delete ${{ name }}?`
-        : gt`${plural({ count }, { one: part`Delete ${{ count }} item?`, other: part`Delete ${{ count }} items?` })}`;
-    return count === 1
-      ? gt`Discard changes in ${{ name }}?`
-      : gt`${plural({ count }, { one: part`Discard changes in ${{ count }} item?`, other: part`Discard changes in ${{ count }} items?` })}`;
-  };
-
   const trash = async (targets: readonly FileActionTarget[]) => {
     const paths = topLevelPaths(targets.map((target) => target.path));
     if (paths.length === 0) return;
-    const confirmed = await confirm({
-      title: confirmationTitle("delete", paths),
-      description: gt`You can restore deleted items from the Trash.`,
-      paths,
-      confirmLabel: gt`Move to Trash`,
-    });
+    const count = paths.length;
+    const title =
+      count === 1
+        ? gt`Delete ${{ name: baseName(paths[0]!) }}?`
+        : gt`${plural({ count }, { one: part`Delete ${{ count }} item?`, other: part`Delete ${{ count }} items?` })}`;
+    const confirmed = await confirmDestructive(
+      [title, gt`You can restore deleted items from the server's Trash.`].join("\n"),
+    );
     if (!confirmed) return;
-    let result = await trashEntries({ environmentId, input: { cwd, relativePaths: paths } });
-    if (result._tag === "Failure" && isTrashUnavailable(squashAtomCommandFailure(result))) {
-      const permanently = await confirm({
-        title: gt`Delete permanently?`,
-        description: gt`This computer has no Trash, so these items will be deleted permanently. This can't be undone.`,
-        paths,
-        confirmLabel: gt`Delete permanently`,
-      });
-      if (!permanently) return;
-      result = await trashEntries({
+    const trashed = await runWithTrashFallback((permanent) =>
+      trashEntries({
         environmentId,
-        input: { cwd, relativePaths: paths, permanent: true },
-      });
-    }
-    const trashed = settle(result);
-    if (trashed) done(trashed.permanent ? gt`Deleted` : gt`Moved to the Trash`);
+        input: { cwd, relativePaths: paths, ...(permanent ? { permanent } : {}) },
+      }),
+    );
+    if (trashed) done(trashed.permanent ? gt`Deleted` : gt`Moved to the server's Trash`);
   };
 
   const discard = async (targets: readonly FileActionTarget[]) => {
     const paths = topLevelPaths(targets.map((target) => target.path));
     if (paths.length === 0) return;
-    const preview = settle(
-      await discardChanges({ environmentId, input: { cwd, relativePaths: paths, dryRun: true } }),
+    const count = paths.length;
+    const title =
+      count === 1
+        ? gt`Discard changes in ${{ name: baseName(paths[0]!) }}?`
+        : gt`${plural({ count }, { one: part`Discard changes in ${{ count }} file?`, other: part`Discard changes in ${{ count }} files?` })}`;
+    const confirmed = await confirmDestructive(
+      [
+        title,
+        gt`Tracked files go back to their last commit. Staged or untracked new files move to the server's Trash.`,
+      ].join("\n"),
     );
-    if (!preview) return;
-    const { restored, removed } = preview;
-    if (restored + removed === 0) {
-      toastManager.add({ type: "info", title: gt`No changes to discard` });
-      return;
-    }
-    const confirmed = await confirm({
-      title: confirmationTitle("discard", paths),
-      description: (
-        <>
-          {restored > 0
-            ? gt`${plural(
-                { count: restored },
-                {
-                  one: part`${{ count: restored }} changed file goes back to its last commit.`,
-                  other: part`${{ count: restored }} changed files go back to their last commit.`,
-                },
-              )}`
-            : null}{" "}
-          {removed > 0
-            ? gt`${plural(
-                { count: removed },
-                {
-                  one: part`${{ count: removed }} untracked file moves to the Trash.`,
-                  other: part`${{ count: removed }} untracked files move to the Trash.`,
-                },
-              )}`
-            : null}
-        </>
-      ),
-      paths,
-      confirmLabel: gt`Discard changes`,
-    });
     if (!confirmed) return;
-    if (settle(await discardChanges({ environmentId, input: { cwd, relativePaths: paths } })))
-      done(gt`Discarded changes`);
+    const discarded = await runWithTrashFallback((permanent) =>
+      discardChanges({
+        environmentId,
+        input: { cwd, relativePaths: paths, ...(permanent ? { permanent } : {}) },
+      }),
+    );
+    if (discarded) {
+      if (discarded.restored + discarded.removed === 0) {
+        toastManager.add({ type: "info", title: gt`No changes to discard` });
+      } else {
+        done(gt`Discarded changes`);
+      }
+    }
   };
 
   return {
-    dialog,
     canWrite,
     create,
     rename,

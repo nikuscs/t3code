@@ -113,7 +113,7 @@ vi.mock("~/editorPreferences", () => ({
   },
 }));
 vi.mock("~/components/diffs/useDiffEntryContextMenu", () => ({
-  useDiffEntryContextMenu: () => ({ dialog: null, show: () => {} }),
+  useDiffEntryContextMenu: () => ({ show: () => {} }),
 }));
 vi.mock("~/browser/useOpenLink", () => ({ useOpenLink: () => async () => {} }));
 vi.mock("./diffs/DiffCommentAnnotation", () => ({ DiffCommentAnnotation: () => null }));

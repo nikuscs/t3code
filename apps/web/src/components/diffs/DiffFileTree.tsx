@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
+import { useContextMenuPointer } from "~/contextMenuSource";
 import { cn } from "~/lib/utils";
 import {
   PIERRE_TREE_UNSAFE_CSS,
@@ -99,19 +100,21 @@ export function DiffFileTree({
     }
   });
 
-  const contextMenuPointerRef = useRef<{ x: number; y: number; at: number } | null>(null);
+  const contextMenuPointer = useContextMenuPointer();
   const handleContextMenuOpen = useStableCallback(
     (item: FileTreeContextMenuItem, context: FileTreeContextMenuOpenContext) => {
-      const pointer = contextMenuPointerRef.current;
-      const pointerIsFresh = pointer !== null && performance.now() - pointer.at < 1000;
+      const anchor = context.anchorElement.getBoundingClientRect();
+      const { pointerIsFresh, position } = contextMenuPointer.resolve({
+        x: anchor.left,
+        y: anchor.bottom,
+      });
       context.close({ restoreFocus: !pointerIsFresh });
       if (!onEntryContextMenu) return;
-      const anchor = context.anchorElement.getBoundingClientRect();
       onEntryContextMenu(
         item.kind === "directory"
           ? { path: item.path.replace(/\/$/, ""), kind: "directory" }
           : { path: presented.selectionPath(item.path), kind: "file" },
-        pointerIsFresh ? { x: pointer.x, y: pointer.y } : { x: anchor.left, y: anchor.bottom },
+        position,
       );
     },
   );
@@ -267,13 +270,7 @@ export function DiffFileTree({
       <FileTree
         model={model}
         aria-label={ariaLabel}
-        onContextMenuCapture={(event) => {
-          contextMenuPointerRef.current = {
-            x: event.clientX,
-            y: event.clientY,
-            at: event.timeStamp,
-          };
-        }}
+        onContextMenuCapture={(event) => contextMenuPointer.capture(event)}
         onClickCapture={(event) => {
           if (
             event.defaultPrevented ||

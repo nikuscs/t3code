@@ -235,6 +235,7 @@ import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalWrites.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import * as KnownWorkspaces from "./workspace/KnownWorkspaces.ts";
+import * as WorkspaceFileActions from "./workspace/WorkspaceFileActions.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import { readWorkflowScript } from "./orchestration-v2/workflowScriptQuery.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
@@ -1632,6 +1633,7 @@ export const layerWsRpc = (
       const layoutCommandApprovalWrites =
         yield* LayoutCommandApprovalWrites.LayoutCommandApprovalWrites;
       const workspaceFileSystem = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+      const workspaceFileActions = yield* WorkspaceFileActions.WorkspaceFileActions;
       const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
       const backgroundPolicy = yield* BackgroundPolicy.BackgroundPolicy;
       const rpcClientIds = yield* Ref.make(new Set<RpcClientId>());
@@ -3313,6 +3315,26 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [WS_METHODS.projectsCreateEntry]: (input) =>
+          workspaceFileActions
+            .createEntry(input)
+            .pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
+        [WS_METHODS.projectsMoveEntry]: (input) =>
+          workspaceFileActions.moveEntry(input).pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
+        [WS_METHODS.projectsCopyEntry]: (input) =>
+          workspaceFileActions.copyEntry(input).pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
+        [WS_METHODS.projectsTrashEntries]: (input) =>
+          workspaceFileActions
+            .trashEntries(input)
+            .pipe(Effect.tap(() => refreshGitStatus(input.cwd))),
+        [WS_METHODS.projectsDiscardChanges]: (input) =>
+          workspaceFileActions
+            .discardChanges(input)
+            .pipe(
+              Effect.tap(() => (input.dryRun === true ? Effect.void : refreshGitStatus(input.cwd))),
+            ),
+        [WS_METHODS.subscribeProjectEntryChanges]: (input) =>
+          workspaceFileActions.changes(input.cwd),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(

@@ -133,6 +133,21 @@ export class WorkspaceFileSystem extends Context.Service<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
     >;
+    /**
+     * Resolves a workspace-relative path for writing: its real path must stay inside the real root
+     * and outside Git metadata. `entry` resolves the parent but keeps the leaf as named, so a
+     * symlink leaf is the link itself.
+     */
+    readonly resolveWritablePath: (input: {
+      readonly cwd: string;
+      readonly relativePath: string;
+      readonly entry?: boolean;
+    }) => Effect.Effect<
+      { readonly relativePath: string; readonly realTargetPath: string },
+      | WorkspaceFileSystemOperationError
+      | WorkspaceFilePathEscapeError
+      | WorkspacePaths.WorkspacePathOutsideRootError
+    >;
     /** Writes inside a known workspace only. */
     readonly writeFile: (
       input: ProjectWriteFileInput,
@@ -522,9 +537,9 @@ export const make = Effect.gen(function* () {
   });
 
   // Resolve existing ancestors and reject dangling links so creation cannot follow symlinks outside root.
-  const resolveWriteTarget = Effect.fn("WorkspaceFileSystem.resolveWriteTarget")(function* (
-    input: ProjectWriteFileInput,
-  ) {
+  const resolveWritablePath: WorkspaceFileSystem["Service"]["resolveWritablePath"] = Effect.fn(
+    "WorkspaceFileSystem.resolveWritablePath",
+  )(function* (input) {
     const target = yield* workspacePaths.resolveRelativePathWithinRoot({
       workspaceRoot: input.cwd,
       relativePath: input.relativePath,
@@ -547,7 +562,7 @@ export const make = Effect.gen(function* () {
     const segments = path.relative(input.cwd, target.absolutePath).split(path.sep);
     const realTargetPath = yield* Effect.tryPromise({
       try: async () => {
-        for (let depth = segments.length; depth > 0; depth--) {
+        for (let depth = input.entry ? segments.length - 1 : segments.length; depth > 0; depth--) {
           const candidate = path.join(realWorkspaceRoot, ...segments.slice(0, depth));
           try {
             return path.join(await NodeFSP.realpath(candidate), ...segments.slice(depth));
@@ -607,7 +622,7 @@ export const make = Effect.gen(function* () {
     "WorkspaceFileSystem.writeFile",
   )(function* (input) {
     yield* knownWorkspaces.assertContains(input.cwd);
-    const target = yield* resolveWriteTarget(input);
+    const target = yield* resolveWritablePath(input);
     const realTargetPath = target.realTargetPath;
     const replacesFile = yield* fileSystem
       .exists(realTargetPath)
@@ -661,7 +676,7 @@ export const make = Effect.gen(function* () {
     return { relativePath: target.relativePath };
   });
 
-  return WorkspaceFileSystem.of({ getMetadata, readFile, writeFile });
+  return WorkspaceFileSystem.of({ getMetadata, readFile, resolveWritablePath, writeFile });
 });
 
 export const layer = Layer.effect(WorkspaceFileSystem, make);

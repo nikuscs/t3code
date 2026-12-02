@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
   isAtomCommandInterrupted,
@@ -7,8 +7,10 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { ProjectFileActionError, type EnvironmentId } from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT } from "gt-react";
+import { useContext } from "react";
 
 import { toastManager } from "~/components/ui/toast";
 import { stackedThreadToast } from "~/components/ui/toastHelpers";
@@ -18,13 +20,16 @@ import { readLocalApi } from "~/localApi";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { readFileClipboard, setFileClipboard } from "./fileClipboard";
 import { baseName, joinPath, parentPath, topLevelPaths } from "./fileActions.logic";
 
-export interface FileActionTarget {
-  readonly path: string;
-  readonly kind: "file" | "directory";
+interface FileClipboard {
+  readonly environmentId: EnvironmentId;
+  readonly cwd: string;
+  readonly paths: readonly string[];
+  readonly mode: "copy" | "cut";
 }
+
+const fileClipboardAtom = Atom.make<FileClipboard | null>(null).pipe(Atom.keepAlive);
 
 const isProjectFileActionError = Schema.is(ProjectFileActionError);
 const isTrashUnavailable = (error: unknown) =>
@@ -50,25 +55,45 @@ export function useFileActions(input: {
   readonly environmentId: EnvironmentId | null;
   /** Null while the view has no workspace; every action is then a no-op. */
   readonly cwd: string | null;
-  /** Selects and reveals a path the action created or moved, once the tree lists it. */
-  readonly onReveal?: (path: string) => void;
   /** Runs after any action changed the workspace. */
   readonly onChanged?: () => void;
   /** An entry now lives at a new path, after a rename, a move or its Undo. */
   readonly onMoved?: (fromPath: string, toPath: string) => void;
 }) {
-  const { environmentId, cwd, onReveal, onChanged, onMoved } = input;
+  const { environmentId, cwd, onChanged, onMoved } = input;
   const gt = useGT();
+  const registry = useContext(RegistryContext);
+  const clipboard = useAtomValue(fileClipboardAtom);
   const canWrite =
     useAtomValue(projectEnvironment.createEntry.permissionAtom(environmentId)) &&
     environmentId !== null &&
     cwd !== null;
+  const canPaste =
+    environmentId !== null &&
+    cwd !== null &&
+    clipboard?.environmentId === environmentId &&
+    clipboard.cwd === cwd;
   const options = { reportFailure: false } as const;
   const createEntry = useAtomCommand(projectEnvironment.createEntry, options);
   const moveEntry = useAtomCommand(projectEnvironment.moveEntry, options);
   const copyEntry = useAtomCommand(projectEnvironment.copyEntry, options);
   const trashEntries = useAtomCommand(projectEnvironment.trashEntries, options);
   const discardChanges = useAtomCommand(projectEnvironment.discardChanges, options);
+
+  if (environmentId === null || cwd === null) {
+    const none = async () => {};
+    return {
+      canWrite,
+      canPaste,
+      create: async () => null,
+      rename: async () => false,
+      duplicate: none,
+      copyToClipboard: () => {},
+      paste: none,
+      trash: none,
+      discard: none,
+    };
+  }
 
   /** The success value, or null after reporting the server's reason in a toast. */
   const settle = <A, E>(result: AtomCommandResult<A, E>): A | null => {
@@ -95,10 +120,26 @@ export function useFileActions(input: {
     return confirmed._tag === "Success" && confirmed.value;
   };
 
-  const runWithTrashFallback = async <A, E>(
-    run: (permanent?: true) => Promise<AtomCommandResult<A, E>>,
+  const confirmAndRun = async <A, E>(
+    rawPaths: readonly string[],
+    prompt: (paths: readonly string[]) => readonly [title: string, body: string],
+    command: (arg: {
+      readonly environmentId: EnvironmentId;
+      readonly input: {
+        readonly cwd: string;
+        readonly relativePaths: ReadonlyArray<string>;
+        readonly permanent?: boolean;
+      };
+    }) => Promise<AtomCommandResult<A, E>>,
   ) => {
-    let result = await run();
+    const paths = topLevelPaths(rawPaths);
+    if (paths.length === 0 || !(await confirmDestructive(prompt(paths).join("\n")))) return null;
+    const call = (permanent?: true) =>
+      command({
+        environmentId,
+        input: { cwd, relativePaths: paths, ...(permanent ? { permanent } : {}) },
+      });
+    let result = await call();
     if (result._tag === "Failure" && isTrashUnavailable(squashAtomCommandFailure(result))) {
       const permanently = await confirmDestructive(
         [
@@ -107,37 +148,24 @@ export function useFileActions(input: {
         ].join("\n"),
       );
       if (!permanently) return null;
-      result = await run(true);
+      result = await call(true);
     }
     return settle(result);
   };
 
-  const done = (title: string, revealPath?: string) => {
+  const done = (title: string) => {
     onChanged?.();
-    if (revealPath !== undefined) onReveal?.(revealPath);
     toastManager.add({ type: "success", title });
   };
 
-  if (environmentId === null || cwd === null) {
-    const none = async () => {};
-    return {
-      canWrite,
-      create: async () => null,
-      rename: async () => false,
-      duplicate: none,
-      copyToClipboard: () => {},
-      paste: none,
-      trash: none,
-      discard: none,
-    };
-  }
-
   const move = async (from: string, to: string) => {
-    const result = await moveEntry({
-      environmentId,
-      input: { cwd, relativePath: from, newRelativePath: to },
-    });
-    const landed = settle(result)?.relativePath ?? null;
+    const landed =
+      settle(
+        await moveEntry({
+          environmentId,
+          input: { cwd, relativePath: from, newRelativePath: to },
+        }),
+      )?.relativePath ?? null;
     if (landed !== null) onMoved?.(from, landed);
     return landed;
   };
@@ -152,7 +180,6 @@ export function useFileActions(input: {
     const last = moved.at(-1);
     if (!last) return false;
     onChanged?.();
-    onReveal?.(last.to);
     const id = toastManager.add(
       stackedThreadToast({
         type: "success",
@@ -165,7 +192,6 @@ export function useFileActions(input: {
             void (async () => {
               for (const { from, to } of moved.toReversed()) await move(to, from);
               onChanged?.();
-              onReveal?.(moved[0]!.from);
             })();
           },
         },
@@ -175,13 +201,14 @@ export function useFileActions(input: {
   };
 
   const create = async (parent: string, name: string, kind: "file" | "directory") => {
-    const result = await createEntry({
-      environmentId,
-      input: { cwd, relativePath: joinPath(parent, name), kind },
-    });
-    const created = settle(result);
+    const created = settle(
+      await createEntry({
+        environmentId,
+        input: { cwd, relativePath: joinPath(parent, name), kind },
+      }),
+    );
     if (!created) return null;
-    done(gt`Created ${{ name: created.relativePath }}`, created.relativePath);
+    done(gt`Created ${{ name: created.relativePath }}`);
     return created.relativePath;
   };
 
@@ -192,78 +219,69 @@ export function useFileActions(input: {
   const copyInto = async (paths: readonly string[], directory?: string) => {
     let last: string | undefined;
     for (const path of paths) {
-      const result = await copyEntry({
-        environmentId,
-        input: {
-          cwd,
-          relativePath: path,
-          destinationDirectory: directory ?? parentPath(path),
-          onConflict: "rename",
-        },
-      });
-      last = settle(result)?.relativePath ?? last;
+      last =
+        settle(
+          await copyEntry({
+            environmentId,
+            input: {
+              cwd,
+              relativePath: path,
+              destinationDirectory: directory ?? parentPath(path),
+              onConflict: "rename",
+            },
+          }),
+        )?.relativePath ?? last;
     }
-    if (last !== undefined) done(gt`Copied to ${{ name: last }}`, last);
+    if (last !== undefined) done(gt`Copied to ${{ name: last }}`);
   };
 
   const duplicate = (paths: readonly string[]) => copyInto(topLevelPaths(paths));
 
   const copyToClipboard = (paths: readonly string[], mode: "copy" | "cut") =>
-    setFileClipboard({ environmentId, cwd, paths: topLevelPaths(paths), mode });
+    registry.set(fileClipboardAtom, { environmentId, cwd, paths: topLevelPaths(paths), mode });
 
   const paste = async (directory: string) => {
-    const clipboard = readFileClipboard();
-    if (!clipboard || clipboard.environmentId !== environmentId || clipboard.cwd !== cwd) return;
-    if (clipboard.mode === "copy") return copyInto(clipboard.paths, directory);
-    setFileClipboard(null);
+    const current = registry.get(fileClipboardAtom);
+    if (!current || current.environmentId !== environmentId || current.cwd !== cwd) return;
+    if (current.mode === "copy") return copyInto(current.paths, directory);
+    registry.set(fileClipboardAtom, null);
     await moveWithUndo(
-      clipboard.paths
+      current.paths
         .filter((path) => parentPath(path) !== directory)
         .map((path) => ({ from: path, to: joinPath(directory, baseName(path)) })),
     );
   };
 
-  const trash = async (targets: readonly FileActionTarget[]) => {
-    const paths = topLevelPaths(targets.map((target) => target.path));
-    if (paths.length === 0) return;
-    const count = paths.length;
-    const title =
-      count === 1
-        ? gt`Delete ${{ name: baseName(paths[0]!) }}?`
-        : gt`${plural({ count }, { one: part`Delete ${{ count }} item?`, other: part`Delete ${{ count }} items?` })}`;
-    const confirmed = await confirmDestructive(
-      [title, gt`You can restore deleted items from the server's Trash.`].join("\n"),
-    );
-    if (!confirmed) return;
-    const trashed = await runWithTrashFallback((permanent) =>
-      trashEntries({
-        environmentId,
-        input: { cwd, relativePaths: paths, ...(permanent ? { permanent } : {}) },
-      }),
+  const trash = async (rawPaths: readonly string[]) => {
+    const trashed = await confirmAndRun(
+      rawPaths,
+      (paths) => {
+        const count = paths.length;
+        return [
+          count === 1
+            ? gt`Delete ${{ name: baseName(paths[0]!) }}?`
+            : gt`${plural({ count }, { one: part`Delete ${{ count }} item?`, other: part`Delete ${{ count }} items?` })}`,
+          gt`You can restore deleted items from the server's Trash.`,
+        ];
+      },
+      trashEntries,
     );
     if (trashed) done(trashed.permanent ? gt`Deleted` : gt`Moved to the server's Trash`);
   };
 
-  const discard = async (targets: readonly FileActionTarget[]) => {
-    const paths = topLevelPaths(targets.map((target) => target.path));
-    if (paths.length === 0) return;
-    const count = paths.length;
-    const title =
-      count === 1
-        ? gt`Discard changes in ${{ name: baseName(paths[0]!) }}?`
-        : gt`${plural({ count }, { one: part`Discard changes in ${{ count }} file?`, other: part`Discard changes in ${{ count }} files?` })}`;
-    const confirmed = await confirmDestructive(
-      [
-        title,
-        gt`Tracked files go back to their last commit. Staged or untracked new files move to the server's Trash.`,
-      ].join("\n"),
-    );
-    if (!confirmed) return;
-    const discarded = await runWithTrashFallback((permanent) =>
-      discardChanges({
-        environmentId,
-        input: { cwd, relativePaths: paths, ...(permanent ? { permanent } : {}) },
-      }),
+  const discard = async (rawPaths: readonly string[]) => {
+    const discarded = await confirmAndRun(
+      rawPaths,
+      (paths) => {
+        const count = paths.length;
+        return [
+          count === 1
+            ? gt`Discard changes in ${{ name: baseName(paths[0]!) }}?`
+            : gt`${plural({ count }, { one: part`Discard changes in ${{ count }} file?`, other: part`Discard changes in ${{ count }} files?` })}`,
+          gt`Tracked files go back to their last commit. Staged or untracked new files move to the server's Trash.`,
+        ];
+      },
+      discardChanges,
     );
     if (discarded) {
       if (discarded.restored + discarded.removed === 0) {
@@ -276,6 +294,7 @@ export function useFileActions(input: {
 
   return {
     canWrite,
+    canPaste,
     create,
     rename,
     duplicate,

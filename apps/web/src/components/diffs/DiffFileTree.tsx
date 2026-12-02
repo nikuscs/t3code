@@ -125,8 +125,7 @@ export function DiffFileTree({
           composition: {
             contextMenu: {
               triggerMode: "right-click" as const,
-              onOpen: (item: FileTreeContextMenuItem, context: FileTreeContextMenuOpenContext) =>
-                handleContextMenuOpen(item, context),
+              onOpen: handleContextMenuOpen,
             },
           },
         }

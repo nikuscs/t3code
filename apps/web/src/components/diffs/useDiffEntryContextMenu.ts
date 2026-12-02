@@ -1,12 +1,9 @@
-import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import type {
   ContextMenuItem,
   ContextMenuSource,
   EnvironmentId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import * as AsyncResult from "effect/reactivity/AsyncResult";
-import * as Cause from "effect/Cause";
 import { useGT } from "gt-react";
 
 import { joinDiffFilePath } from "~/diffFileActions";
@@ -18,10 +15,10 @@ import {
 import { readLocalApi } from "~/localApi";
 import { useRightPanelStore } from "~/rightPanelStore";
 
-import { entriesWithChanges } from "../files/fileActions.logic";
+import { hasChangedEntries } from "../files/fileActions.logic";
 import { copyTextWithToast, useFileActions } from "../files/useFileActions";
 
-export interface DiffEntry {
+interface DiffEntry {
   /** As the diff names it: repository-relative, or absolute for some tool-call diffs. */
   readonly path: string;
   readonly kind: "file" | "directory";
@@ -58,13 +55,13 @@ export function useDiffEntryContextMenu(input: {
     const api = readLocalApi();
     if (!api) return;
     const workspacePath = input.workspacePath(entry);
-    const fileTarget = input.fileTarget({ ...entry });
-    const fileMenuItems = fileContextMenu.buildItems({
-      ...fileTarget,
+    const fileTarget = {
+      ...input.fileTarget(entry),
       isDirectory: entry.kind === "directory",
-    });
+    };
+    const fileMenuItems = fileContextMenu.buildItems(fileTarget);
     const hasChanges =
-      workspacePath !== null && entriesWithChanges([workspacePath], input.changedFiles).length > 0;
+      workspacePath !== null && hasChangedEntries([workspacePath], input.changedFiles);
     const absolutePath =
       workspacePath !== null && input.cwd ? joinDiffFilePath(input.cwd, workspacePath) : null;
     const items: ContextMenuItem[] = [
@@ -98,14 +95,11 @@ export function useDiffEntryContextMenu(input: {
         separatorBefore: true,
       },
     ];
-    void settlePromise(async () => {
+    void (async () => {
       const clicked = await api.contextMenu.show(items, position, source);
       if (clicked === null) return;
       if (fileMenuItems.some((item) => item.id === clicked) || clicked.startsWith("editor:")) {
-        await fileContextMenu.activate(clicked as FileContextMenuAction, {
-          ...fileTarget,
-          isDirectory: entry.kind === "directory",
-        });
+        await fileContextMenu.activate(clicked as FileContextMenuAction, fileTarget);
         return;
       }
       switch (clicked) {
@@ -123,13 +117,10 @@ export function useDiffEntryContextMenu(input: {
           return;
         }
         case "discard":
-          if (workspacePath !== null)
-            await fileActions.discard([{ path: workspacePath, kind: entry.kind }]);
+          if (workspacePath !== null) await fileActions.discard([workspacePath]);
           return;
       }
-    }).then((result) => {
-      if (AsyncResult.isFailure(result)) throw Cause.squash(result.cause);
-    });
+    })();
   };
 
   return { show };

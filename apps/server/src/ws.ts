@@ -754,52 +754,62 @@ function projectFileFailureContext(
   }
 }
 
+const FILE_ACTION_FAILURE_BY_TAG = {
+  WorkspaceEntryExistsError: "target_exists",
+  WorkspaceEntryNotFoundError: "not_found",
+  WorkspaceInvalidPathError: "invalid_path",
+  WorkspacePathIntoItselfError: "into_itself",
+  WorkspacePathOutsideRootError: "outside_root",
+  WorkspaceFilePathEscapeError: "outside_root",
+  UnknownWorkspaceError: "outside_root",
+  WorkspaceTrashUnavailableError: "trash_unavailable",
+  GitNotARepositoryError: "not_a_repository",
+  WorkspaceEntryOperationError: "operation_failed",
+  WorkspaceTrashFailedError: "operation_failed",
+  GitCommandError: "operation_failed",
+} as const satisfies Record<
+  Exclude<
+    WorkspaceFileSystem.WorkspaceFileActionError["_tag"],
+    "WorkspaceFileSystemOperationError"
+  >,
+  ProjectFileActionFailure
+>;
+
 function toProjectFileActionError(
   cwd: string,
   error: WorkspaceFileSystem.WorkspaceFileActionError,
 ): ProjectFileActionError {
-  const withFailure = (failure: ProjectFileActionFailure, relativePath?: string) =>
-    new ProjectFileActionError({
-      cwd,
-      failure,
-      ...(relativePath === undefined ? {} : { relativePath }),
-      cause: error,
-    });
-  switch (error._tag) {
-    case "WorkspaceEntryExistsError":
-      return withFailure("target_exists", error.relativePath);
-    case "WorkspaceEntryNotFoundError":
-      return withFailure("not_found", error.relativePath);
-    case "WorkspaceInvalidPathError":
-      return withFailure("invalid_path", error.relativePath);
-    case "WorkspacePathIntoItselfError":
-      return withFailure("into_itself", error.relativePath);
-    case "WorkspacePathOutsideRootError":
-    case "WorkspaceFilePathEscapeError":
-      return withFailure("outside_root", error.relativePath);
-    case "UnknownWorkspaceError":
-      return withFailure("outside_root");
-    case "WorkspaceTrashUnavailableError":
-      return withFailure("trash_unavailable");
-    case "GitNotARepositoryError":
-      return withFailure("not_a_repository");
-    case "WorkspaceEntryOperationError":
-      return withFailure("operation_failed", error.relativePath);
-    case "WorkspaceFileSystemOperationError": {
-      const code = (error.cause as NodeJS.ErrnoException | undefined)?.code;
-      if (code === "ENOENT") return withFailure("not_found", error.relativePath);
-      if (code === "EEXIST" || code === "ENOTEMPTY") {
-        return withFailure("target_exists", error.relativePath);
-      }
-      return withFailure("operation_failed", error.relativePath);
-    }
-    case "WorkspaceTrashFailedError":
-    case "GitCommandError":
-      return withFailure("operation_failed");
-    default:
-      return unexpectedCompatibilityError(error);
-  }
+  const code =
+    error._tag === "WorkspaceFileSystemOperationError"
+      ? (error.cause as NodeJS.ErrnoException | undefined)?.code
+      : undefined;
+  const failure: ProjectFileActionFailure =
+    error._tag === "WorkspaceFileSystemOperationError"
+      ? code === "ENOENT"
+        ? "not_found"
+        : code === "EEXIST" || code === "ENOTEMPTY"
+          ? "target_exists"
+          : "operation_failed"
+      : FILE_ACTION_FAILURE_BY_TAG[error._tag];
+  const relativePath = "relativePath" in error ? error.relativePath : undefined;
+  return new ProjectFileActionError({
+    cwd,
+    failure,
+    ...(relativePath === undefined ? {} : { relativePath }),
+    cause: error,
+  });
 }
+
+const fileActionHandler =
+  <I extends { readonly cwd: string }, A>(
+    run: (input: I) => Effect.Effect<A, WorkspaceFileSystem.WorkspaceFileActionError>,
+    after: (cwd: string) => Effect.Effect<void>,
+  ) =>
+  (input: I) =>
+    run(input).pipe(
+      Effect.tap(() => after(input.cwd)),
+      Effect.mapError((cause) => toProjectFileActionError(input.cwd, cause)),
+    );
 
 const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 
@@ -3362,31 +3372,26 @@ export const layerWsRpc = (
                 }),
             ),
           ),
-        [WS_METHODS.projectsCreateEntry]: (input) =>
-          workspaceFileSystem.createEntry(input).pipe(
-            Effect.tap(() => refreshGitStatus(input.cwd)),
-            Effect.mapError((cause) => toProjectFileActionError(input.cwd, cause)),
-          ),
-        [WS_METHODS.projectsMoveEntry]: (input) =>
-          workspaceFileSystem.moveEntry(input).pipe(
-            Effect.tap(() => refreshGitStatus(input.cwd)),
-            Effect.mapError((cause) => toProjectFileActionError(input.cwd, cause)),
-          ),
-        [WS_METHODS.projectsCopyEntry]: (input) =>
-          workspaceFileSystem.copyEntry(input).pipe(
-            Effect.tap(() => refreshGitStatus(input.cwd)),
-            Effect.mapError((cause) => toProjectFileActionError(input.cwd, cause)),
-          ),
-        [WS_METHODS.projectsTrashEntries]: (input) =>
-          workspaceFileSystem.trashEntries(input).pipe(
-            Effect.tap(() => refreshGitStatus(input.cwd)),
-            Effect.mapError((cause) => toProjectFileActionError(input.cwd, cause)),
-          ),
-        [WS_METHODS.projectsDiscardChanges]: (input) =>
-          workspaceFileSystem.discardChanges(input).pipe(
-            Effect.tap(() => refreshGitStatus(input.cwd)),
-            Effect.mapError((cause) => toProjectFileActionError(input.cwd, cause)),
-          ),
+        [WS_METHODS.projectsCreateEntry]: fileActionHandler(
+          workspaceFileSystem.createEntry,
+          refreshGitStatus,
+        ),
+        [WS_METHODS.projectsMoveEntry]: fileActionHandler(
+          workspaceFileSystem.moveEntry,
+          refreshGitStatus,
+        ),
+        [WS_METHODS.projectsCopyEntry]: fileActionHandler(
+          workspaceFileSystem.copyEntry,
+          refreshGitStatus,
+        ),
+        [WS_METHODS.projectsTrashEntries]: fileActionHandler(
+          workspaceFileSystem.trashEntries,
+          refreshGitStatus,
+        ),
+        [WS_METHODS.projectsDiscardChanges]: fileActionHandler(
+          workspaceFileSystem.discardChanges,
+          refreshGitStatus,
+        ),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(

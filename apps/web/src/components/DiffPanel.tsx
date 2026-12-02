@@ -34,7 +34,6 @@ import { useCodeViewFileReveal } from "./diffs/useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "./diffs/useCodeViewScrollRestore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useOpenInPreferredEditor } from "../editorPreferences";
-import { type FileContextMenuTarget } from "../fileContextMenu";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { useDiffEntryContextMenu } from "./diffs/useDiffEntryContextMenu";
 import { changedFilesForWorkspace } from "./files/fileActions.logic";
@@ -1014,33 +1013,11 @@ export default function DiffPanel({
       },
     });
   };
-  const diffMenuTarget = (filePath: string): FileContextMenuTarget => {
-    const repositoryFile = repositoryFileTarget(filePath);
-    return repositoryFile?.cwd === undefined
-      ? {
-          environmentId: activeThread?.environmentId ?? null,
-          filePath,
-          workspaceRoot: activeCwd,
-          repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
-        }
-      : {
-          environmentId: activeThread?.environmentId ?? null,
-          filePath: repositoryFile.path,
-          workspaceRoot: repositoryFile.cwd,
-        };
-  };
   const diffEntryMenu = useDiffEntryContextMenu({
     environmentId: activeThread?.environmentId ?? null,
     threadRef: panelThreadRef,
     cwd: activeCwd,
-    changedFiles:
-      gitStatusQuery.data?.isRepo && activeCwd
-        ? changedFilesForWorkspace(
-            gitStatusQuery.data.workingTree.files.map((file) => file.path),
-            gitStatusQuery.data.workingTree.rootPath ?? activeCwd,
-            activeCwd,
-          )
-        : new Set(),
+    changedFiles: changedFilesForWorkspace(gitStatusQuery.data, activeCwd),
     workspacePath: (entry) => {
       const repositoryFile = repositoryFileTarget(entry.path);
       if (repositoryFile !== null && repositoryFile.cwd !== undefined)
@@ -1051,7 +1028,21 @@ export default function DiffPanel({
         repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
       });
     },
-    fileTarget: (entry) => diffMenuTarget(entry.path),
+    fileTarget: (entry) => {
+      const repositoryFile = repositoryFileTarget(entry.path);
+      return repositoryFile?.cwd === undefined
+        ? {
+            environmentId: activeThread?.environmentId ?? null,
+            filePath: entry.path,
+            workspaceRoot: activeCwd,
+            repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
+          }
+        : {
+            environmentId: activeThread?.environmentId ?? null,
+            filePath: repositoryFile.path,
+            workspaceRoot: repositoryFile.cwd,
+          };
+    },
     openFile: openDiffFile,
   });
   const toggleDiffFileCollapsed = useStableCallback((fileKey: string) => {

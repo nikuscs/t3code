@@ -8025,22 +8025,10 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       ),
     );
 
-  const isStrictlyInside = (parent: string, child: string) => {
+  const isAtOrInside = (parent: string, child: string) => {
     const relative = path.relative(parent, child);
-    return (
-      relative !== "" &&
-      relative !== ".." &&
-      !relative.startsWith(`..${path.sep}`) &&
-      !path.isAbsolute(relative)
-    );
+    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
   };
-
-  const entryExists = (absolutePath: string) =>
-    fileSystem.stat(absolutePath).pipe(
-      Effect.catch(() => fileSystem.readLink(absolutePath)),
-      Effect.as(true),
-      Effect.orElseSucceed(() => false),
-    );
 
   const discardChanges: GitVcsDriver.GitVcsDriver["Service"]["discardChanges"] = Effect.fn(
     "GitVcsDriver.discardChanges",
@@ -8087,16 +8075,14 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       return { restored: 0, removed: 0 };
     }
 
-    const head =
-      indexedPaths.length > 0
-        ? yield* execute({
-            operation: "GitVcsDriver.discardChanges.head",
-            cwd: input.cwd,
-            args: ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
-            allowNonZeroExit: true,
-          })
-        : null;
-    const hasHead = head !== null && head.exitCode === 0;
+    const hasHead =
+      indexedPaths.length > 0 &&
+      (yield* execute({
+        operation: "GitVcsDriver.discardChanges.head",
+        cwd: input.cwd,
+        args: ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+        allowNonZeroExit: true,
+      })).exitCode === 0;
     const removedTopPaths = hasHead
       ? [...stagedNewPaths, ...untrackedPaths]
       : [...indexedPaths, ...untrackedPaths];
@@ -8107,7 +8093,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ),
       ),
     ];
-    const removable = yield* Effect.filter(candidateAbsolutePaths, entryExists);
+    const removable = yield* Effect.filter(candidateAbsolutePaths, (absolutePath) =>
+      fileSystem.lstat(absolutePath).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      ),
+    );
 
     // Move staged-new and untracked files out before git restore deletes staged additions from disk.
     if (removable.length > 0) {
@@ -8115,36 +8106,20 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }
 
     if (indexedPaths.length > 0) {
-      const indexedSpecs = indexedPaths.map(pathspec).join("\0");
-      if (hasHead) {
-        yield* execute({
-          operation: "GitVcsDriver.discardChanges.restore",
-          cwd: input.cwd,
-          args: [
-            "restore",
-            "--source=HEAD",
-            "--staged",
-            "--worktree",
-            "--pathspec-from-file=-",
-            "--pathspec-file-nul",
-          ],
-          stdin: indexedSpecs,
-        });
-      } else {
-        yield* execute({
-          operation: "GitVcsDriver.discardChanges.unstage",
-          cwd: input.cwd,
-          args: [
-            "rm",
-            "--cached",
-            "--force",
-            "--quiet",
-            "--pathspec-from-file=-",
-            "--pathspec-file-nul",
-          ],
-          stdin: indexedSpecs,
-        });
-      }
+      yield* execute({
+        operation: hasHead
+          ? "GitVcsDriver.discardChanges.restore"
+          : "GitVcsDriver.discardChanges.unstage",
+        cwd: input.cwd,
+        args: [
+          ...(hasHead
+            ? ["restore", "--source=HEAD", "--staged", "--worktree"]
+            : ["rm", "--cached", "--force", "--quiet"]),
+          "--pathspec-from-file=-",
+          "--pathspec-file-nul",
+        ],
+        stdin: indexedPaths.map(pathspec).join("\0"),
+      });
     }
 
     if (removable.length > 0) {
@@ -8156,12 +8131,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         const folders = new Set(
           removable
             .map((removed) => path.dirname(removed))
-            .filter((folder) => folder === entryPath || isStrictlyInside(entryPath, folder)),
+            .filter((folder) => isAtOrInside(entryPath, folder)),
         );
         for (const folder of [...folders].toSorted((a, b) => b.length - a.length)) {
           for (
             let current = folder;
-            current === entryPath || isStrictlyInside(entryPath, current);
+            isAtOrInside(entryPath, current);
             current = path.dirname(current)
           ) {
             const removedDir = yield* removeEmptyDirectory(current).pipe(

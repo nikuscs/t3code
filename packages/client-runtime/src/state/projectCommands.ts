@@ -135,14 +135,7 @@ export function createProjectEnvironmentAtoms<R, E>(
     key: ({ environmentId, input }: { environmentId: string; input: { projectId: string } }) =>
       JSON.stringify([environmentId, input.projectId]),
   };
-  // File actions share one serial lane per workspace, so a move and a delete of the
-  // path it vacated always land in the order the user made them.
-  const fileActionConcurrency = {
-    mode: "serial" as const,
-    key: ({ environmentId, input }: { environmentId: string; input: { cwd: string } }) =>
-      JSON.stringify([environmentId, input.cwd]),
-  };
-  // Chips and previews cache what a path held; a file action changes what it holds now.
+  // File actions share one serial lane per workspace, and refresh metadata for every path they touch.
   const fileActionCommand = <TTag extends FileActionTag>(
     label: string,
     tag: TTag,
@@ -160,7 +153,10 @@ export function createProjectEnvironmentAtoms<R, E>(
       label,
       tag,
       scheduler: fileScheduler,
-      concurrency: fileActionConcurrency,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.cwd]),
+      },
       execute: (input) =>
         requestGuarded(tag, input).pipe(
           Effect.tap((result) => Effect.forEach(touched(input, result), fileMetadata.invalidate)),

@@ -730,7 +730,7 @@ export const make = Effect.gen(function* () {
           resolvedPath: realTargetPath,
         });
       }
-      return { relativePath: target.relativePath, realTargetPath };
+      return { relativePath: target.relativePath, realTargetPath, realWorkspaceRoot };
     },
   );
 
@@ -793,15 +793,8 @@ export const make = Effect.gen(function* () {
   });
 
   const separators = platform === "win32" ? /[\\/]/ : /\//;
-  const isStrictlyInside = (parent: string, child: string) => {
-    const relative = path.relative(parent, child);
-    return (
-      relative !== "" &&
-      relative !== ".." &&
-      !relative.startsWith(`..${path.sep}`) &&
-      !path.isAbsolute(relative)
-    );
-  };
+  const isStrictlyInside = (parent: string, child: string) =>
+    child !== parent && KnownWorkspaces.isWithinRoot(path, child, parent);
 
   const mapEntryFsError = (
     cwd: string,
@@ -843,24 +836,6 @@ export const make = Effect.gen(function* () {
       catch: (cause) => mapEntryFsError(cwd, relativePath, operation, cause),
     });
 
-  const assertKnownRealRoot = Effect.fn("WorkspaceFileSystem.assertKnownRealRoot")(function* (
-    cwd: string,
-  ) {
-    yield* knownWorkspaces.assertContains(cwd);
-    return yield* Effect.tryPromise({
-      try: () => NodeFSP.realpath(path.resolve(cwd)),
-      catch: (cause) =>
-        new WorkspaceFileSystemOperationError({
-          workspaceRoot: cwd,
-          relativePath: ".",
-          resolvedPath: path.resolve(cwd),
-          operationPath: cwd,
-          operation: "realpath-workspace-root",
-          cause,
-        }),
-    });
-  });
-
   const resolveEntry = Effect.fn("WorkspaceFileSystem.resolveEntry")(function* (
     cwd: string,
     relativePath: string,
@@ -881,7 +856,11 @@ export const make = Effect.gen(function* () {
     ) {
       return yield* new WorkspaceInvalidPathError({ workspaceRoot: cwd, relativePath });
     }
-    return { relativePath: resolved.relativePath, absolutePath: resolved.realTargetPath };
+    return {
+      relativePath: resolved.relativePath,
+      absolutePath: resolved.realTargetPath,
+      realWorkspaceRoot: resolved.realWorkspaceRoot,
+    };
   });
 
   const createEntry: WorkspaceFileSystem["Service"]["createEntry"] = Effect.fn(
@@ -946,20 +925,20 @@ export const make = Effect.gen(function* () {
   const copyEntry: WorkspaceFileSystem["Service"]["copyEntry"] = Effect.fn(
     "WorkspaceFileSystem.copyEntry",
   )(function* (input) {
-    const realRoot = yield* assertKnownRealRoot(input.cwd);
+    yield* knownWorkspaces.assertContains(input.cwd);
     const source = yield* resolveEntry(input.cwd, input.relativePath);
     const destination =
       input.destinationDirectory === ""
-        ? { relativePath: "", absolutePath: realRoot }
+        ? { relativePath: "", absolutePath: source.realWorkspaceRoot }
         : yield* resolveEntry(input.cwd, input.destinationDirectory, { followLeaf: true });
 
     const sourceStat = yield* runEntryIo(input.cwd, source.relativePath, "copy", () =>
       NodeFSP.lstat(source.absolutePath),
     );
-    const destinationStat = yield* runEntryIo(input.cwd, destination.relativePath, "copy", () =>
-      NodeFSP.stat(destination.absolutePath).catch(() => null),
-    );
-    if (!destinationStat?.isDirectory()) {
+    const destinationStat = yield* fileSystem
+      .stat(destination.absolutePath)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (destinationStat?.type !== "Directory") {
       return yield* new WorkspaceEntryNotFoundError({
         workspaceRoot: input.cwd,
         relativePath: destination.relativePath,
@@ -967,8 +946,7 @@ export const make = Effect.gen(function* () {
     }
     if (
       sourceStat.isDirectory() &&
-      (destination.absolutePath === source.absolutePath ||
-        isStrictlyInside(source.absolutePath, destination.absolutePath))
+      KnownWorkspaces.isWithinRoot(path, destination.absolutePath, source.absolutePath)
     ) {
       return yield* new WorkspacePathIntoItselfError({
         workspaceRoot: input.cwd,
@@ -1012,14 +990,16 @@ export const make = Effect.gen(function* () {
     return { relativePath };
   });
 
-  const removePermanently = (cwd: string, absolutePaths: ReadonlyArray<string>) =>
-    runEntryIo(cwd, undefined, "remove", () =>
-      Promise.all(
-        absolutePaths.map((absolutePath) =>
-          NodeFSP.rm(absolutePath, { recursive: true, force: true }),
-        ),
-      ),
-    );
+  const removeEntries = (cwd: string, absolutePaths: ReadonlyArray<string>, permanent?: boolean) =>
+    permanent
+      ? runEntryIo(cwd, undefined, "remove", () =>
+          Promise.all(
+            absolutePaths.map((absolutePath) =>
+              NodeFSP.rm(absolutePath, { recursive: true, force: true }),
+            ),
+          ),
+        )
+      : workspaceTrash.trash(absolutePaths);
 
   const trashEntries: WorkspaceFileSystem["Service"]["trashEntries"] = Effect.fn(
     "WorkspaceFileSystem.trashEntries",
@@ -1040,11 +1020,7 @@ export const make = Effect.gen(function* () {
     const absolutePaths = [...new Set(roots.map((entry) => entry.absolutePath))];
     const permanent = input.permanent === true;
     if (absolutePaths.length === 0) return { permanent };
-    if (permanent) {
-      yield* removePermanently(input.cwd, absolutePaths);
-    } else {
-      yield* workspaceTrash.trash(absolutePaths);
-    }
+    yield* removeEntries(input.cwd, absolutePaths, permanent);
     yield* workspaceEntries.refresh(input.cwd);
     return { permanent };
   });
@@ -1052,17 +1028,14 @@ export const make = Effect.gen(function* () {
   const discardChanges: WorkspaceFileSystem["Service"]["discardChanges"] = Effect.fn(
     "WorkspaceFileSystem.discardChanges",
   )(function* (input) {
-    const realRoot = yield* assertKnownRealRoot(input.cwd);
+    yield* knownWorkspaces.assertContains(input.cwd);
     const entries = yield* Effect.forEach(input.relativePaths, (relativePath) =>
       resolveEntry(input.cwd, relativePath),
     );
     const result = yield* git.discardChanges({
-      cwd: realRoot,
+      cwd: entries[0]?.realWorkspaceRoot ?? path.resolve(input.cwd),
       relativePaths: entries.map((entry) => entry.relativePath),
-      removePaths: (absolutePaths) =>
-        input.permanent === true
-          ? removePermanently(input.cwd, absolutePaths)
-          : workspaceTrash.trash(absolutePaths),
+      removePaths: (absolutePaths) => removeEntries(input.cwd, absolutePaths, input.permanent),
     });
     yield* workspaceEntries.refresh(input.cwd);
     return result;

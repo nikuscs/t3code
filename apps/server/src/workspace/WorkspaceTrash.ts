@@ -41,8 +41,6 @@ export class WorkspaceTrash extends Context.Service<
   }
 >()("t3/workspace/WorkspaceTrash") {}
 
-const MACOS_TRASH_COMMAND = "/usr/bin/trash";
-
 const WINDOWS_RECYCLE_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   "Add-Type -AssemblyName Microsoft.VisualBasic",
@@ -63,60 +61,35 @@ const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const platform = yield* HostProcess.Platform;
 
-  const unavailable = (cause?: unknown) => new WorkspaceTrashUnavailableError({ platform, cause });
-  const failed = (absolutePaths: ReadonlyArray<string>, cause: unknown) =>
-    new WorkspaceTrashFailedError({ platform, pathCount: absolutePaths.length, cause });
-
-  const runOrFail = Effect.fnUntraced(function* (
-    absolutePaths: ReadonlyArray<string>,
-    input: ProcessRunner.ProcessRunInput,
-    onNonZero: (cause: {
-      readonly code: number | null;
-      readonly stderr: string;
-    }) => WorkspaceTrashUnavailableError | WorkspaceTrashFailedError,
-  ) {
-    const output = yield* processRunner.run(input).pipe(
-      Effect.catchTags({
-        ProcessSpawnError: (cause) => Effect.fail(unavailable(cause)),
-      }),
-      Effect.mapError((cause) =>
-        cause._tag === "WorkspaceTrashUnavailableError" ? cause : failed(absolutePaths, cause),
-      ),
-    );
-    if (output.code !== 0) {
-      return yield* onNonZero({ code: output.code, stderr: output.stderr });
-    }
-  });
-
   const trash: WorkspaceTrash["Service"]["trash"] = Effect.fn("WorkspaceTrash.trash")(
     function* (absolutePaths) {
       if (absolutePaths.length === 0) return;
-      switch (platform) {
-        case "darwin":
-          return yield* runOrFail(
-            absolutePaths,
-            { command: MACOS_TRASH_COMMAND, args: ["-s", ...absolutePaths] },
-            (cause) => failed(absolutePaths, cause),
-          );
-        case "win32":
-          return yield* runOrFail(
-            absolutePaths,
-            {
-              command: "powershell.exe",
-              args: ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_RECYCLE_SCRIPT],
-              stdin: absolutePaths.join("\0"),
-            },
-            (cause) => failed(absolutePaths, cause),
-          );
-        default:
-          return yield* runOrFail(
-            absolutePaths,
-            { command: "gio", args: ["trash", "--", ...absolutePaths] },
-            (cause) =>
-              isGioTrashUnavailable(cause.stderr)
-                ? unavailable(cause)
-                : failed(absolutePaths, cause),
-          );
+      const input: ProcessRunner.ProcessRunInput =
+        platform === "darwin"
+          ? { command: "/usr/bin/trash", args: ["-s", ...absolutePaths] }
+          : platform === "win32"
+            ? {
+                command: "powershell.exe",
+                args: ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_RECYCLE_SCRIPT],
+                stdin: absolutePaths.join("\0"),
+              }
+            : { command: "gio", args: ["trash", "--", ...absolutePaths] };
+      const output = yield* processRunner
+        .run(input)
+        .pipe(
+          Effect.mapError((cause) =>
+            cause._tag === "ProcessSpawnError"
+              ? new WorkspaceTrashUnavailableError({ platform, cause })
+              : new WorkspaceTrashFailedError({ platform, pathCount: absolutePaths.length, cause }),
+          ),
+        );
+      if (output.code !== 0) {
+        const cause = { code: output.code, stderr: output.stderr };
+        return yield* platform !== "darwin" &&
+        platform !== "win32" &&
+        isGioTrashUnavailable(output.stderr)
+          ? new WorkspaceTrashUnavailableError({ platform, cause })
+          : new WorkspaceTrashFailedError({ platform, pathCount: absolutePaths.length, cause });
       }
     },
   );

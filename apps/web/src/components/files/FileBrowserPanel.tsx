@@ -76,6 +76,7 @@ interface FileBrowserPanelProps {
   onRefreshSelectedFile?: () => void;
   workspaceMutationId: string | null;
   answersPanelFind?: boolean;
+  onEntryMoved?: (fromPath: string, toPath: string) => void;
 }
 
 function treePath(entry: ProjectEntry): string {
@@ -191,6 +192,7 @@ export default function FileBrowserPanel({
   workspaceMutationId,
   hostFolder = false,
   answersPanelFind = false,
+  onEntryMoved,
 }: FileBrowserPanelProps) {
   const panelPath = (relativePath: string) =>
     hostFolder ? joinHostPath(cwd, relativePath) : relativePath;
@@ -250,6 +252,7 @@ export default function FileBrowserPanel({
     environmentId,
     cwd,
     onChanged: refresh,
+    ...(onEntryMoved ? { onMoved: onEntryMoved } : {}),
   });
   const writable = fileActions.canWrite && !hostFolder;
 

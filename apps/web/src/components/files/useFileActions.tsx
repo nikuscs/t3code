@@ -131,8 +131,10 @@ export function useFileActions(input: {
   readonly environmentId: EnvironmentId | null;
   readonly cwd: string | null;
   readonly onChanged?: () => void;
+  /** Lets open file tabs follow an entry that moved, including undo. */
+  readonly onMoved?: (fromPath: string, toPath: string) => void;
 }) {
-  const { environmentId, cwd, onChanged } = input;
+  const { environmentId, cwd, onChanged, onMoved } = input;
   const gt = useGT();
   const registry = useContext(RegistryContext);
   const fileContextMenu = useFileContextMenu(environmentId);
@@ -204,9 +206,13 @@ export function useFileActions(input: {
 
   const moveWithUndo = async (moves: ReadonlyArray<{ from: string; to: string }>) => {
     if (environmentId === null || cwd === null) return false;
-    const move = async (relativePath: string, newRelativePath: string) =>
-      settle(await moveEntry({ environmentId, input: { cwd, relativePath, newRelativePath } }))
-        ?.relativePath ?? null;
+    const move = async (relativePath: string, newRelativePath: string) => {
+      const landed =
+        settle(await moveEntry({ environmentId, input: { cwd, relativePath, newRelativePath } }))
+          ?.relativePath ?? null;
+      if (landed !== null) onMoved?.(relativePath, landed);
+      return landed;
+    };
     const moved: Array<{ from: string; to: string }> = [];
     for (const { from, to } of moves) {
       const landed = await move(from, to);

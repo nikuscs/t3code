@@ -673,8 +673,8 @@ export type ProjectTrashEntriesResult = typeof ProjectTrashEntriesResult.Type;
 export const ProjectDiscardChangesInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   relativePaths: ProjectEntryPaths,
-  /** Counts what a discard would restore and remove without changing anything. */
-  dryRun: Schema.optional(Schema.Boolean),
+  /** Deletes new files without the Trash; only sent after the user confirmed a permanent delete. */
+  permanent: Schema.optional(Schema.Boolean),
 });
 export type ProjectDiscardChangesInput = typeof ProjectDiscardChangesInput.Type;
 
@@ -683,17 +683,6 @@ export const ProjectDiscardChangesResult = Schema.Struct({
   removed: NonNegativeInt,
 });
 export type ProjectDiscardChangesResult = typeof ProjectDiscardChangesResult.Type;
-
-export const ProjectEntryChangesInput = Schema.Struct({
-  cwd: TrimmedNonEmptyString,
-});
-export type ProjectEntryChangesInput = typeof ProjectEntryChangesInput.Type;
-
-/** A file action changed entries under `cwd`; lets every connected client refresh its tree. */
-export const ProjectEntryChangesEvent = Schema.Struct({
-  relativePaths: Schema.Array(Schema.String),
-});
-export type ProjectEntryChangesEvent = typeof ProjectEntryChangesEvent.Type;
 
 export const ProjectFileActionFailure = Schema.Literals([
   "target_exists",
@@ -728,7 +717,7 @@ function projectFileActionMessage(props: ProjectFileActionFailureContext): strin
     case "into_itself":
       return `Cannot put '${path}' inside itself.`;
     case "trash_unavailable":
-      return "This computer has no Trash to move files to.";
+      return "No Trash is available on this host to move files to.";
     case "not_a_repository":
       return `'${path}' is not in a Git repository.`;
     case "operation_failed":
@@ -746,7 +735,7 @@ export class ProjectFileActionError extends Schema.TaggedError<ProjectFileAction
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
-  // @effect-diagnostics-next-line overriddenSchemaConstructor:off
+  // @effect-diagnostics-next-line overriddenSchemaConstructor:off -- derives default message from structured fields.
   constructor(props: ProjectFileActionFailureContext) {
     super({
       ...props,

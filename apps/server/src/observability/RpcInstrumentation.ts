@@ -207,7 +207,6 @@ const RPC_AGGREGATES = {
   [WS_METHODS.projectsCopyEntry]: "workspace",
   [WS_METHODS.projectsTrashEntries]: "workspace",
   [WS_METHODS.projectsDiscardChanges]: "workspace",
-  [WS_METHODS.subscribeProjectEntryChanges]: "workspace",
   [WS_METHODS.projectsEnsureScratch]: "orchestration",
   [WS_METHODS.projectsCreateNew]: "orchestration",
   [WS_METHODS.projectsCreateFromThread]: "orchestration",

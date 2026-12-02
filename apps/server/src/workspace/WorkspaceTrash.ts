@@ -1,11 +1,7 @@
-// @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFSP from "node:fs/promises";
-
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
@@ -60,17 +56,12 @@ const WINDOWS_RECYCLE_SCRIPT = [
   "}",
 ].join("\n");
 
-const lstatOrNull = (target: string) =>
-  NodeFSP.lstat(target).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
+const isGioTrashUnavailable = (stderr: string) =>
+  /unable to find or create trash dir|trash.*not supported|operation not supported/i.test(stderr);
 
 const make = Effect.gen(function* () {
   const processRunner = yield* ProcessRunner.ProcessRunner;
-  const path = yield* Path.Path;
   const platform = yield* HostProcess.Platform;
-  const homeDirectory = yield* HostProcess.HomeDirectory;
 
   const unavailable = (cause?: unknown) => new WorkspaceTrashUnavailableError({ platform, cause });
   const failed = (absolutePaths: ReadonlyArray<string>, cause: unknown) =>
@@ -79,7 +70,10 @@ const make = Effect.gen(function* () {
   const runOrFail = Effect.fnUntraced(function* (
     absolutePaths: ReadonlyArray<string>,
     input: ProcessRunner.ProcessRunInput,
-    onNonZero: (cause: unknown) => WorkspaceTrashUnavailableError | WorkspaceTrashFailedError,
+    onNonZero: (cause: {
+      readonly code: number | null;
+      readonly stderr: string;
+    }) => WorkspaceTrashUnavailableError | WorkspaceTrashFailedError,
   ) {
     const output = yield* processRunner.run(input).pipe(
       Effect.catchTags({
@@ -94,53 +88,16 @@ const make = Effect.gen(function* () {
     }
   });
 
-  // macOS before 15 has no trash command; the Finder's per-user folder takes the entries instead.
-  const moveIntoUserTrash = Effect.fnUntraced(function* (absolutePaths: ReadonlyArray<string>) {
-    const trashFolder = path.join(homeDirectory, ".Trash");
-    const folder = yield* Effect.tryPromise({
-      try: () => lstatOrNull(trashFolder),
-      catch: unavailable,
-    });
-    if (!folder?.isDirectory()) return yield* unavailable();
-    yield* Effect.tryPromise({
-      try: async () => {
-        for (const source of absolutePaths) {
-          const extension = path.extname(source);
-          const stem = path.basename(source, extension);
-          for (let attempt = 1; ; attempt++) {
-            const name = attempt === 1 ? `${stem}${extension}` : `${stem} ${attempt}${extension}`;
-            const destination = path.join(trashFolder, name);
-            if ((await lstatOrNull(destination)) !== null) continue;
-            await NodeFSP.rename(source, destination);
-            break;
-          }
-        }
-      },
-      catch: (cause) =>
-        (cause as NodeJS.ErrnoException).code === "EXDEV"
-          ? unavailable(cause)
-          : failed(absolutePaths, cause),
-    });
-  });
-
   const trash: WorkspaceTrash["Service"]["trash"] = Effect.fn("WorkspaceTrash.trash")(
     function* (absolutePaths) {
       if (absolutePaths.length === 0) return;
       switch (platform) {
-        case "darwin": {
-          const hasCommand = yield* Effect.promise(() =>
-            NodeFSP.access(MACOS_TRASH_COMMAND).then(
-              () => true,
-              () => false,
-            ),
-          );
-          if (!hasCommand) return yield* moveIntoUserTrash(absolutePaths);
+        case "darwin":
           return yield* runOrFail(
             absolutePaths,
             { command: MACOS_TRASH_COMMAND, args: ["-s", ...absolutePaths] },
             (cause) => failed(absolutePaths, cause),
           );
-        }
         case "win32":
           return yield* runOrFail(
             absolutePaths,
@@ -152,11 +109,13 @@ const make = Effect.gen(function* () {
             (cause) => failed(absolutePaths, cause),
           );
         default:
-          // gio fails when the volume has no trash folder, which is the unavailable case.
           return yield* runOrFail(
             absolutePaths,
             { command: "gio", args: ["trash", "--", ...absolutePaths] },
-            unavailable,
+            (cause) =>
+              isGioTrashUnavailable(cause.stderr)
+                ? unavailable(cause)
+                : failed(absolutePaths, cause),
           );
       }
     },

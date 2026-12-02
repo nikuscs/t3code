@@ -80,6 +80,29 @@ export interface ExecuteGitResult {
   readonly stderrTruncated: boolean;
 }
 
+export class GitNotARepositoryError extends Schema.TaggedError<GitNotARepositoryError>()(
+  "GitNotARepositoryError",
+  {
+    cwd: Schema.String,
+  },
+) {
+  override get message(): string {
+    return `'${this.cwd}' is not in a Git repository.`;
+  }
+}
+
+export interface GitDiscardChangesInput<E = never, R = never> {
+  readonly cwd: string;
+  readonly relativePaths: ReadonlyArray<string>;
+  /** Removes staged-new and untracked files before Git restores tracked ones. */
+  readonly removePaths: (absolutePaths: ReadonlyArray<string>) => Effect.Effect<void, E, R>;
+}
+
+export interface GitDiscardChangesResult {
+  readonly restored: number;
+  readonly removed: number;
+}
+
 export class GitNothingToCommitError extends Schema.TaggedError<GitNothingToCommitError>()(
   "GitNothingToCommitError",
   {
@@ -592,6 +615,10 @@ export class GitVcsDriver extends Context.Service<
     /** Drops cached refs after something outside this driver changed them, such as a clone into `cwd`. */
     readonly invalidateRefs: (cwd: string) => Effect.Effect<void>;
     readonly listLocalBranchNames: (cwd: string) => Effect.Effect<string[], GitCommandError>;
+    /** Restores tracked files to HEAD and hands staged-new and untracked files to `removePaths` first. */
+    readonly discardChanges: <E = never, R = never>(
+      input: GitDiscardChangesInput<E, R>,
+    ) => Effect.Effect<GitDiscardChangesResult, GitCommandError | GitNotARepositoryError | E, R>;
   }
 >()("t3/vcs/GitVcsDriver") {}
 

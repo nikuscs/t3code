@@ -330,8 +330,6 @@ import {
   ProjectCreateEntryInput,
   ProjectDiscardChangesInput,
   ProjectDiscardChangesResult,
-  ProjectEntryChangesEvent,
-  ProjectEntryChangesInput,
   ProjectFileActionError,
   ProjectFileActionResult,
   ProjectMoveEntryInput,
@@ -769,7 +767,6 @@ export const WS_METHODS = {
   projectCloneCancel: "projectClone.cancel",
   projectCloneRetry: "projectClone.retry",
   subscribeProjectClones: "subscribeProjectClones",
-  subscribeProjectEntryChanges: "subscribeProjectEntryChanges",
 
   subscribeVcsStatus: "subscribeVcsStatus",
   subscribeVcsBranch: "subscribeVcsBranch",
@@ -1812,13 +1809,6 @@ const WsProjectsDiscardChangesRpc = Rpc.make(WS_METHODS.projectsDiscardChanges, 
   error: ProjectFileActionRpcError,
 });
 
-const WsSubscribeProjectEntryChangesRpc = Rpc.make(WS_METHODS.subscribeProjectEntryChanges, {
-  payload: ProjectEntryChangesInput,
-  success: ProjectEntryChangesEvent,
-  error: EnvironmentAuthorizationError,
-  stream: true,
-});
-
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
   payload: ProjectMutation,
   success: Project,
@@ -2837,7 +2827,6 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsCopyEntryRpc,
   WsProjectsTrashEntriesRpc,
   WsProjectsDiscardChangesRpc,
-  WsSubscribeProjectEntryChangesRpc,
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,

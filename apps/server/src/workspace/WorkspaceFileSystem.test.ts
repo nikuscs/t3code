@@ -1,8 +1,10 @@
 // @effect-diagnostics nodeBuiltinImport:off - FileSystem cannot create a FIFO, and reads spy on native realpath.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 
-import * as NodePath from "@effect/platform-node/NodePath";
+import * as NodePathLayer from "@effect/platform-node/NodePath";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, describe, expect } from "@effect/vitest";
@@ -13,12 +15,14 @@ import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
 import { makeFakeWslHost } from "../testUtils/fakeWsl.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "./WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
+import * as WorkspaceTrash from "./WorkspaceTrash.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { vi } from "vite-plus/test";
@@ -50,6 +54,9 @@ const whitespaceFilePaths =
     : [" report.txt", "report.txt ", "\treport.txt\t", " "];
 
 const UNKNOWN_WORKSPACE_PREFIX = "t3code-unknown-workspace-";
+const TRASH_BIN = "trash-bin";
+const NO_TRASH_MARKER = "no-trash";
+
 const layerKnownWorkspacesTest = Layer.mock(KnownWorkspaces.KnownWorkspaces)({
   assertContains: (cwd) =>
     cwd.includes(UNKNOWN_WORKSPACE_PREFIX)
@@ -57,14 +64,44 @@ const layerKnownWorkspacesTest = Layer.mock(KnownWorkspaces.KnownWorkspaces)({
       : Effect.void,
 });
 
+const findFixtureBase = (absolutePath: string) => {
+  for (let folder = NodePath.dirname(absolutePath); ; folder = NodePath.dirname(folder)) {
+    if (NodeFS.existsSync(NodePath.join(folder, TRASH_BIN))) return folder;
+    if (NodePath.dirname(folder) === folder) throw new Error("No fixture base");
+  }
+};
+
+// Moves entries into the fixture's own trash-bin, or reports no Trash when the fixture says so.
+const layerTrashTest = Layer.succeed(WorkspaceTrash.WorkspaceTrash, {
+  trash: (absolutePaths) =>
+    Effect.gen(function* () {
+      const base = findFixtureBase(absolutePaths[0] ?? "");
+      if (NodeFS.existsSync(NodePath.join(base, NO_TRASH_MARKER))) {
+        return yield* new WorkspaceTrash.WorkspaceTrashUnavailableError({ platform: "test" });
+      }
+      absolutePaths.forEach((absolutePath, index) =>
+        NodeFS.renameSync(
+          absolutePath,
+          NodePath.join(base, TRASH_BIN, `${index}-${NodePath.basename(absolutePath)}`),
+        ),
+      );
+    }),
+});
+
+const layerGit = GitVcsDriver.layer.pipe(Layer.provide(VcsProcess.layer));
+
 const layerProject = WorkspaceFileSystem.layer.pipe(
   Layer.provide(layerKnownWorkspacesTest),
   Layer.provide(WorkspacePaths.layer),
   Layer.provide(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
+  Layer.provide(layerTrashTest),
+  Layer.provide(layerGit),
 );
 
 const layerTest = Layer.empty.pipe(
   Layer.provideMerge(layerProject),
+  Layer.provideMerge(layerTrashTest),
+  Layer.provideMerge(layerGit),
   Layer.provideMerge(WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer))),
   Layer.provideMerge(WorkspacePaths.layer),
   Layer.provideMerge(VcsDriverRegistry.layer.pipe(Layer.provide(VcsProcess.layer))),
@@ -556,7 +593,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
     it.effect("reads the network path it checked", () =>
       Effect.gen(function* () {
         const workspaceFileSystem = yield* WorkspaceFileSystem.make.pipe(
-          Effect.provide(Layer.merge(layerKnownWorkspacesTest, NodePath.layerWin32)),
+          Effect.provide(Layer.merge(layerKnownWorkspacesTest, NodePathLayer.layerWin32)),
         );
         // Rejects without touching the filesystem, so a Windows runner never looks the share up.
         const realpath = vi
@@ -1025,6 +1062,405 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           expect(yield* fileSystem.readFileString(path.join(cwd, relativePath))).toBe("ok\n");
         }
       }),
+    );
+  });
+
+  describe("file actions", () => {
+    const makeActionFixture = (options: { readonly trash?: boolean } = {}) =>
+      Effect.gen(function* () {
+        const base = NodeFS.realpathSync(yield* makeTempDir);
+        const ws = NodePath.join(base, "ws");
+        NodeFS.mkdirSync(ws);
+        NodeFS.mkdirSync(NodePath.join(base, TRASH_BIN));
+        if (options.trash === false) NodeFS.writeFileSync(NodePath.join(base, NO_TRASH_MARKER), "");
+        const write = (relativePath: string, contents = relativePath) => {
+          NodeFS.mkdirSync(NodePath.dirname(NodePath.join(ws, relativePath)), { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(ws, relativePath), contents);
+        };
+        const read = (relativePath: string) =>
+          NodeFS.readFileSync(NodePath.join(ws, relativePath), "utf8");
+        const exists = (relativePath: string) => NodeFS.existsSync(NodePath.join(ws, relativePath));
+        const list = (relativePath = "") =>
+          NodeFS.readdirSync(NodePath.join(ws, relativePath)).toSorted();
+        const trashed = () => NodeFS.readdirSync(NodePath.join(base, TRASH_BIN)).toSorted();
+        const readTrashed = (name: string) =>
+          NodeFS.readFileSync(NodePath.join(base, TRASH_BIN, name), "utf8");
+        return { base, ws, write, read, exists, list, trashed, readTrashed };
+      });
+
+    const git = (cwd: string, ...args: ReadonlyArray<string>) =>
+      NodeChildProcess.execFileSync(
+        "git",
+        [
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.com",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { cwd, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } },
+      );
+
+    const tagOf = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
+      effect.pipe(
+        Effect.flip,
+        Effect.map((error) => error._tag),
+      );
+
+    const isCaseInsensitive = (folder: string) => {
+      const probe = NodePath.join(folder, "CaseProbe");
+      NodeFS.writeFileSync(probe, "");
+      const insensitive = NodeFS.existsSync(NodePath.join(folder, "caseprobe"));
+      NodeFS.rmSync(probe);
+      return insensitive;
+    };
+
+    it.effect("refuses paths that escape the root, touch Git metadata, or are invalid", () =>
+      Effect.gen(function* () {
+        const fs = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const { ws, base, exists } = yield* makeActionFixture();
+        const create = (relativePath: string) =>
+          tagOf(fs.createEntry({ cwd: ws, relativePath, kind: "file" }));
+
+        expect(yield* create("../escape.txt")).toBe("WorkspacePathOutsideRootError");
+        expect(yield* create("a/../../escape.txt")).toBe("WorkspacePathOutsideRootError");
+        expect(yield* create(NodePath.join(base, "abs.txt"))).toBe("WorkspacePathOutsideRootError");
+        expect(yield* create(".git/hooks/pre-commit")).toBe("WorkspaceFilePathEscapeError");
+        expect(yield* create("a//b.txt")).toBe("WorkspaceInvalidPathError");
+        expect(yield* create("a/./b.txt")).toBe("WorkspaceInvalidPathError");
+        expect(yield* create("nul\0.txt")).toBe("WorkspaceInvalidPathError");
+        if ((yield* HostProcess.Platform) !== "win32") {
+          expect(yield* create("back\\slash.txt")).toBe("WorkspaceInvalidPathError");
+        }
+        expect(
+          yield* tagOf(
+            fs.createEntry({
+              cwd: NodePath.join(base, `${UNKNOWN_WORKSPACE_PREFIX}entry`),
+              relativePath: "a.txt",
+              kind: "file",
+            }),
+          ),
+        ).toBe("UnknownWorkspaceError");
+        expect(
+          yield* tagOf(fs.trashEntries({ cwd: ws, relativePaths: ["."], permanent: true })),
+        ).toBe("WorkspacePathOutsideRootError");
+        expect(NodeFS.existsSync(NodePath.join(base, "escape.txt"))).toBe(false);
+        expect(exists(".git")).toBe(false);
+      }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "refuses symlink escapes and moves, copies, and trashes symlinks as links",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const { ws, base, write, read } = yield* makeActionFixture();
+          const outside = NodePath.join(base, "outside");
+          NodeFS.mkdirSync(outside);
+          NodeFS.writeFileSync(NodePath.join(outside, "secret.txt"), "secret");
+          NodeFS.symlinkSync(outside, NodePath.join(ws, "link"));
+          write("a.txt");
+
+          expect(
+            yield* tagOf(fs.createEntry({ cwd: ws, relativePath: "link/new.txt", kind: "file" })),
+          ).toBe("WorkspaceFilePathEscapeError");
+          expect(
+            yield* tagOf(
+              fs.moveEntry({ cwd: ws, relativePath: "a.txt", newRelativePath: "link/a.txt" }),
+            ),
+          ).toBe("WorkspaceFilePathEscapeError");
+          expect(
+            yield* tagOf(
+              fs.copyEntry({
+                cwd: ws,
+                relativePath: "a.txt",
+                destinationDirectory: "link",
+                onConflict: "fail",
+              }),
+            ),
+          ).toBe("WorkspaceFilePathEscapeError");
+
+          yield* fs.moveEntry({ cwd: ws, relativePath: "link", newRelativePath: "renamed" });
+          expect(NodeFS.lstatSync(NodePath.join(ws, "renamed")).isSymbolicLink()).toBe(true);
+          const copy = yield* fs.copyEntry({
+            cwd: ws,
+            relativePath: "renamed",
+            destinationDirectory: "",
+            onConflict: "rename",
+          });
+          expect(copy.relativePath).toBe("renamed copy");
+          expect(NodeFS.lstatSync(NodePath.join(ws, "renamed copy")).isSymbolicLink()).toBe(true);
+          yield* fs.trashEntries({ cwd: ws, relativePaths: ["renamed"], permanent: true });
+          expect(NodeFS.readFileSync(NodePath.join(outside, "secret.txt"), "utf8")).toBe("secret");
+          expect(read("a.txt")).toBe("a.txt");
+        }),
+    );
+
+    it.effect("creates, moves, and copies entries without clobbering existing targets", () =>
+      Effect.gen(function* () {
+        const fs = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const { ws, write, read, exists, list } = yield* makeActionFixture();
+
+        expect(
+          yield* fs.createEntry({ cwd: ws, relativePath: "src/deep/new.ts", kind: "file" }),
+        ).toEqual({ relativePath: "src/deep/new.ts" });
+        yield* fs.createEntry({ cwd: ws, relativePath: "docs/guides", kind: "directory" });
+        expect(read("src/deep/new.ts")).toBe("");
+        expect(
+          yield* tagOf(fs.createEntry({ cwd: ws, relativePath: "src/deep/new.ts", kind: "file" })),
+        ).toBe("WorkspaceEntryExistsError");
+        expect(
+          yield* tagOf(fs.createEntry({ cwd: ws, relativePath: "docs/guides", kind: "file" })),
+        ).toBe("WorkspaceEntryExistsError");
+
+        write("a.txt", "a");
+        write("b.txt", "b");
+        write("dir/x.txt", "x");
+        NodeFS.mkdirSync(NodePath.join(ws, "empty"));
+        expect(
+          yield* fs.moveEntry({ cwd: ws, relativePath: "a.txt", newRelativePath: "moved.txt" }),
+        ).toEqual({ relativePath: "moved.txt" });
+        expect(
+          yield* tagOf(
+            fs.moveEntry({ cwd: ws, relativePath: "moved.txt", newRelativePath: "b.txt" }),
+          ),
+        ).toBe("WorkspaceEntryExistsError");
+        expect(
+          yield* tagOf(fs.moveEntry({ cwd: ws, relativePath: "dir", newRelativePath: "empty" })),
+        ).toBe("WorkspaceEntryExistsError");
+        expect(
+          yield* tagOf(
+            fs.moveEntry({ cwd: ws, relativePath: "dir", newRelativePath: "dir/sub/dir" }),
+          ),
+        ).toBe("WorkspacePathIntoItselfError");
+        expect(
+          yield* tagOf(
+            fs.moveEntry({ cwd: ws, relativePath: "missing.txt", newRelativePath: "c.txt" }),
+          ),
+        ).toBe("WorkspaceEntryNotFoundError");
+
+        // Case-only rename works on case-insensitive volumes while conflicts still fail.
+        yield* fs.moveEntry({ cwd: ws, relativePath: "moved.txt", newRelativePath: "MOVED.txt" });
+        expect(read("MOVED.txt")).toBe("a");
+        expect(exists("MOVED.txt")).toBe(true);
+        if (isCaseInsensitive(ws)) {
+          expect(
+            yield* tagOf(
+              fs.moveEntry({ cwd: ws, relativePath: "b.txt", newRelativePath: "moved.txt" }),
+            ),
+          ).toBe("WorkspaceEntryExistsError");
+        }
+
+        // Copy picks the first free copy name on rename and fails on conflict when requested.
+        write(".env", "env");
+        expect(
+          yield* fs.copyEntry({
+            cwd: ws,
+            relativePath: "b.txt",
+            destinationDirectory: "",
+            onConflict: "rename",
+          }),
+        ).toEqual({ relativePath: "b copy.txt" });
+        expect(
+          yield* fs.copyEntry({
+            cwd: ws,
+            relativePath: "b.txt",
+            destinationDirectory: "",
+            onConflict: "rename",
+          }),
+        ).toEqual({ relativePath: "b copy 2.txt" });
+        expect(
+          yield* fs.copyEntry({
+            cwd: ws,
+            relativePath: ".env",
+            destinationDirectory: "",
+            onConflict: "rename",
+          }),
+        ).toEqual({ relativePath: ".env copy" });
+        expect(
+          yield* tagOf(
+            fs.copyEntry({
+              cwd: ws,
+              relativePath: "b.txt",
+              destinationDirectory: "",
+              onConflict: "fail",
+            }),
+          ),
+        ).toBe("WorkspaceEntryExistsError");
+        expect(
+          yield* tagOf(
+            fs.copyEntry({
+              cwd: ws,
+              relativePath: "dir",
+              destinationDirectory: "dir",
+              onConflict: "fail",
+            }),
+          ),
+        ).toBe("WorkspacePathIntoItselfError");
+        expect(list("empty")).toEqual([]);
+      }),
+    );
+
+    it.effect("trashes entries once and refuses permanent delete without confirmation", () =>
+      Effect.gen(function* () {
+        const fs = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const { ws, write, list, trashed } = yield* makeActionFixture();
+        write("a.txt");
+        write("dir/inner.txt");
+        write("keep.txt");
+        expect(
+          yield* fs.trashEntries({
+            cwd: ws,
+            relativePaths: ["a.txt", "dir/inner.txt", "dir", "missing.txt"],
+          }),
+        ).toEqual({ permanent: false });
+        expect(list()).toEqual(["keep.txt"]);
+        expect(trashed()).toEqual(["0-a.txt", "1-dir"]);
+
+        const noTrash = yield* makeActionFixture({ trash: false });
+        noTrash.write("a.txt");
+        expect(yield* tagOf(fs.trashEntries({ cwd: noTrash.ws, relativePaths: ["a.txt"] }))).toBe(
+          "WorkspaceTrashUnavailableError",
+        );
+        expect(noTrash.list()).toEqual(["a.txt"]);
+        expect(
+          yield* fs.trashEntries({ cwd: noTrash.ws, relativePaths: ["a.txt"], permanent: true }),
+        ).toEqual({ permanent: true });
+        expect(noTrash.list()).toEqual([]);
+      }),
+    );
+
+    const makeRepository = (options?: { readonly trash?: boolean }) =>
+      Effect.gen(function* () {
+        const fixture = yield* makeActionFixture(options);
+        git(fixture.ws, "init", "-q");
+        fixture.write("tracked.txt", "original");
+        fixture.write("deleted.txt", "deleted");
+        fixture.write("src/kept.ts", "kept");
+        fixture.write("src/changed.ts", "changed");
+        fixture.write(".gitignore", "*.log\n");
+        git(fixture.ws, "add", ".");
+        git(fixture.ws, "commit", "-qm", "init");
+        return fixture;
+      });
+
+    it.effect(
+      "discardChanges restores tracked files and trashes staged-new (including AM edits) and untracked files",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const { ws, write, read, exists, trashed, readTrashed } = yield* makeRepository();
+          write("tracked.txt", "edited");
+          NodeFS.rmSync(NodePath.join(ws, "deleted.txt"));
+          write("staged.txt", "staged");
+          git(ws, "add", "staged.txt");
+          // Stage a new file then edit it further (AM) — its unstaged edits must survive in Trash.
+          write("staged.txt", "staged plus unstaged edit");
+          write("untracked.txt", "new");
+          write("src/changed.ts", "edited");
+          write("src/new/one.ts", "one");
+          write("src/debug.log", "ignored");
+          git(ws, "add", "src/changed.ts");
+          write("src/changed.ts", "edited twice");
+          write("other.txt", "untouched");
+
+          const relativePaths = [
+            "tracked.txt",
+            "deleted.txt",
+            "staged.txt",
+            "untracked.txt",
+            "src",
+          ];
+          expect(yield* fs.discardChanges({ cwd: ws, relativePaths })).toEqual({
+            restored: 3,
+            removed: 3,
+          });
+          expect(read("tracked.txt")).toBe("original");
+          expect(read("deleted.txt")).toBe("deleted");
+          expect(read("src/changed.ts")).toBe("changed");
+          expect(read("src/kept.ts")).toBe("kept");
+          expect(read("src/debug.log")).toBe("ignored");
+          expect(exists("staged.txt") || exists("untracked.txt") || exists("src/new")).toBe(false);
+          expect(trashed()).toEqual(["0-staged.txt", "1-one.ts", "2-untracked.txt"]);
+          expect(readTrashed("0-staged.txt")).toBe("staged plus unstaged edit");
+          expect(git(ws, "status", "--porcelain")).toBe("?? other.txt\n");
+        }),
+    );
+
+    it.effect(
+      "discardChanges returns WorkspaceTrashUnavailableError without silent delete, and deletes permanently only when confirmed",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const { ws, write, read, exists } = yield* makeRepository({ trash: false });
+          write("tracked.txt", "edited");
+          write("staged-new.txt", "precious");
+          git(ws, "add", "staged-new.txt");
+          write("untracked.txt", "draft");
+
+          expect(
+            yield* tagOf(
+              fs.discardChanges({
+                cwd: ws,
+                relativePaths: ["tracked.txt", "staged-new.txt", "untracked.txt"],
+              }),
+            ),
+          ).toBe("WorkspaceTrashUnavailableError");
+          // Nothing was restored or deleted before confirmation.
+          expect(read("tracked.txt")).toBe("edited");
+          expect(read("staged-new.txt")).toBe("precious");
+          expect(read("untracked.txt")).toBe("draft");
+
+          expect(
+            yield* fs.discardChanges({
+              cwd: ws,
+              relativePaths: ["tracked.txt", "staged-new.txt", "untracked.txt"],
+              permanent: true,
+            }),
+          ).toEqual({ restored: 1, removed: 2 });
+          expect(read("tracked.txt")).toBe("original");
+          expect(exists("staged-new.txt") || exists("untracked.txt")).toBe(false);
+        }),
+    );
+
+    it.effect(
+      "discardChanges works from a subfolder, on an unborn repo, and fails outside a repo",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const { ws, write, read, exists } = yield* makeRepository();
+          write("src/changed.ts", "edited");
+          write("src/fresh.ts", "fresh");
+          write("tracked.txt", "edited");
+          const cwd = NodePath.join(ws, "src");
+          expect(
+            yield* fs.discardChanges({ cwd, relativePaths: ["changed.ts", "fresh.ts"] }),
+          ).toEqual({ restored: 1, removed: 1 });
+          expect(read("src/changed.ts")).toBe("changed");
+          expect(exists("src/fresh.ts")).toBe(false);
+          expect(read("tracked.txt")).toBe("edited");
+
+          const unborn = NodePath.join(ws, "unborn");
+          NodeFS.mkdirSync(unborn);
+          git(unborn, "init", "-q");
+          NodeFS.writeFileSync(NodePath.join(unborn, "added.txt"), "added");
+          git(unborn, "add", "added.txt");
+          expect(yield* fs.discardChanges({ cwd: unborn, relativePaths: ["added.txt"] })).toEqual({
+            restored: 0,
+            removed: 1,
+          });
+          expect(NodeFS.readdirSync(unborn)).toEqual([".git"]);
+          expect(git(unborn, "ls-files")).toBe("");
+
+          const plain = yield* makeActionFixture();
+          plain.write("a.txt", "a");
+          expect(yield* tagOf(fs.discardChanges({ cwd: plain.ws, relativePaths: ["a.txt"] }))).toBe(
+            "GitNotARepositoryError",
+          );
+          expect(plain.read("a.txt")).toBe("a");
+        }),
     );
   });
 });

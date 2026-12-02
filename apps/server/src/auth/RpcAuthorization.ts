@@ -196,7 +196,6 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsCopyEntry]: AuthFilesystemWriteScope,
   [WS_METHODS.projectsTrashEntries]: AuthFilesystemWriteScope,
   [WS_METHODS.projectsDiscardChanges]: AuthFilesystemWriteScope,
-  [WS_METHODS.subscribeProjectEntryChanges]: AuthFilesystemReadScope,
   [WS_METHODS.projectsEnsureScratch]: AuthOrchestrationOperateScope,
   [WS_METHODS.projectsCreateNew]: AuthOrchestrationOperateScope,
   [WS_METHODS.shellOpenInEditor]: AuthOrchestrationOperateScope,

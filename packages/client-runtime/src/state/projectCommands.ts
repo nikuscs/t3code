@@ -16,7 +16,6 @@ import * as Stream from "effect/Stream";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 import {
-  type EnvironmentRpcFailure,
   type EnvironmentRpcInput,
   type EnvironmentRpcSuccess,
   request,
@@ -28,7 +27,6 @@ import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
-  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import { createProject, deleteProject, updateProject } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -165,8 +163,6 @@ export function createProjectEnvironmentAtoms<R, E>(
       concurrency: fileActionConcurrency,
       execute: (input) =>
         requestGuarded(tag, input).pipe(
-          // Every file action's error union carries the authorization error.
-          Effect.mapError((error) => error as EnvironmentRpcFailure<TTag>),
           Effect.tap((result) => Effect.forEach(touched(input, result), fileMetadata.invalidate)),
         ),
       onSuccess: ({ environmentId, input }, registry, result) =>
@@ -311,12 +307,8 @@ export function createProjectEnvironmentAtoms<R, E>(
     discardChanges: fileActionCommand(
       "environment-data:projects:discard-changes",
       WS_METHODS.projectsDiscardChanges,
-      (input) => (input.dryRun ? [] : input.relativePaths),
+      (input) => input.relativePaths,
     ),
-    entryChanges: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
-      label: "environment-data:projects:entry-changes",
-      tag: WS_METHODS.subscribeProjectEntryChanges,
-    }),
     writeFile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:write-file",
       tag: WS_METHODS.projectsWriteFile,

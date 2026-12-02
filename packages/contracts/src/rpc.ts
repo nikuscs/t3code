@@ -1779,36 +1779,6 @@ const ProjectFileActionRpcError = Schema.Union([
   EnvironmentAuthorizationError,
 ]);
 
-const WsProjectsCreateEntryRpc = Rpc.make(WS_METHODS.projectsCreateEntry, {
-  payload: ProjectCreateEntryInput,
-  success: ProjectFileActionResult,
-  error: ProjectFileActionRpcError,
-});
-
-const WsProjectsMoveEntryRpc = Rpc.make(WS_METHODS.projectsMoveEntry, {
-  payload: ProjectMoveEntryInput,
-  success: ProjectFileActionResult,
-  error: ProjectFileActionRpcError,
-});
-
-const WsProjectsCopyEntryRpc = Rpc.make(WS_METHODS.projectsCopyEntry, {
-  payload: ProjectCopyEntryInput,
-  success: ProjectFileActionResult,
-  error: ProjectFileActionRpcError,
-});
-
-const WsProjectsTrashEntriesRpc = Rpc.make(WS_METHODS.projectsTrashEntries, {
-  payload: ProjectTrashEntriesInput,
-  success: ProjectTrashEntriesResult,
-  error: ProjectFileActionRpcError,
-});
-
-const WsProjectsDiscardChangesRpc = Rpc.make(WS_METHODS.projectsDiscardChanges, {
-  payload: ProjectDiscardChangesInput,
-  success: ProjectDiscardChangesResult,
-  error: ProjectFileActionRpcError,
-});
-
 const WsProjectsMutateRpc = Rpc.make(WS_METHODS.projectsMutate, {
   payload: ProjectMutation,
   success: Project,
@@ -2822,11 +2792,31 @@ export const WsRpcGroup = RpcGroup.make(
   WsProjectsCreateFromThreadRpc,
   WsThreadsMoveWorkspaceRpc,
   WsProjectsWriteFileRpc,
-  WsProjectsCreateEntryRpc,
-  WsProjectsMoveEntryRpc,
-  WsProjectsCopyEntryRpc,
-  WsProjectsTrashEntriesRpc,
-  WsProjectsDiscardChangesRpc,
+  Rpc.make(WS_METHODS.projectsCreateEntry, {
+    payload: ProjectCreateEntryInput,
+    success: ProjectFileActionResult,
+    error: ProjectFileActionRpcError,
+  }),
+  Rpc.make(WS_METHODS.projectsMoveEntry, {
+    payload: ProjectMoveEntryInput,
+    success: ProjectFileActionResult,
+    error: ProjectFileActionRpcError,
+  }),
+  Rpc.make(WS_METHODS.projectsCopyEntry, {
+    payload: ProjectCopyEntryInput,
+    success: ProjectFileActionResult,
+    error: ProjectFileActionRpcError,
+  }),
+  Rpc.make(WS_METHODS.projectsTrashEntries, {
+    payload: ProjectTrashEntriesInput,
+    success: ProjectTrashEntriesResult,
+    error: ProjectFileActionRpcError,
+  }),
+  Rpc.make(WS_METHODS.projectsDiscardChanges, {
+    payload: ProjectDiscardChangesInput,
+    success: ProjectDiscardChangesResult,
+    error: ProjectFileActionRpcError,
+  }),
   WsProjectsMutateRpc,
   WsShellOpenInEditorRpc,
   WsFilesystemBrowseRpc,

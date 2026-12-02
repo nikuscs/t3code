@@ -71,13 +71,6 @@ function writtenFilePaths(
   );
 }
 
-type FileActionTag =
-  | typeof WS_METHODS.projectsCreateEntry
-  | typeof WS_METHODS.projectsMoveEntry
-  | typeof WS_METHODS.projectsCopyEntry
-  | typeof WS_METHODS.projectsTrashEntries
-  | typeof WS_METHODS.projectsDiscardChanges;
-
 export class ScratchProjectNotLoadedError extends Schema.TaggedError<ScratchProjectNotLoadedError>()(
   "ScratchProjectNotLoadedError",
   { projectId: ProjectId },
@@ -135,22 +128,26 @@ export function createProjectEnvironmentAtoms<R, E>(
     key: ({ environmentId, input }: { environmentId: string; input: { projectId: string } }) =>
       JSON.stringify([environmentId, input.projectId]),
   };
-  // File actions share one serial lane per workspace, and refresh metadata for every path they touch.
-  const fileActionCommand = <TTag extends FileActionTag>(
-    label: string,
+  const fileAction = <
+    TTag extends
+      | typeof WS_METHODS.projectsCreateEntry
+      | typeof WS_METHODS.projectsMoveEntry
+      | typeof WS_METHODS.projectsCopyEntry
+      | typeof WS_METHODS.projectsTrashEntries
+      | typeof WS_METHODS.projectsDiscardChanges,
+  >(
+    name: string,
     tag: TTag,
-    touchedPaths: (
+    paths: (
       input: EnvironmentRpcInput<TTag>,
       result: EnvironmentRpcSuccess<TTag>,
     ) => ReadonlyArray<string>,
   ) => {
     const touched = (input: EnvironmentRpcInput<TTag>, result: EnvironmentRpcSuccess<TTag>) => [
-      ...new Set(
-        touchedPaths(input, result).map((path) => resolveWorkspaceFilePath(path, input.cwd)),
-      ),
+      ...new Set(paths(input, result).map((p) => resolveWorkspaceFilePath(p, input.cwd))),
     ];
     return createEnvironmentRpcCommand(runtime, {
-      label,
+      label: `environment-data:projects:${name}`,
       tag,
       scheduler: fileScheduler,
       concurrency: {
@@ -163,8 +160,8 @@ export function createProjectEnvironmentAtoms<R, E>(
         ),
       onSuccess: ({ environmentId, input }, registry, result) =>
         Effect.sync(() => {
-          for (const path of touched(input, result))
-            fileMetadata.refreshPath(environmentId, path, registry);
+          for (const p of touched(input, result))
+            fileMetadata.refreshPath(environmentId, p, registry);
         }),
     });
   };
@@ -280,30 +277,23 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
-    createEntry: fileActionCommand(
-      "environment-data:projects:create-entry",
-      WS_METHODS.projectsCreateEntry,
-      (_input, result) => [result.relativePath],
-    ),
-    moveEntry: fileActionCommand(
-      "environment-data:projects:move-entry",
-      WS_METHODS.projectsMoveEntry,
-      (input, result) => [input.relativePath, result.relativePath],
-    ),
-    copyEntry: fileActionCommand(
-      "environment-data:projects:copy-entry",
-      WS_METHODS.projectsCopyEntry,
-      (_input, result) => [result.relativePath],
-    ),
-    trashEntries: fileActionCommand(
-      "environment-data:projects:trash-entries",
+    createEntry: fileAction("create-entry", WS_METHODS.projectsCreateEntry, (_, r) => [
+      r.relativePath,
+    ]),
+    moveEntry: fileAction("move-entry", WS_METHODS.projectsMoveEntry, (i, r) => [
+      i.relativePath,
+      r.relativePath,
+    ]),
+    copyEntry: fileAction("copy-entry", WS_METHODS.projectsCopyEntry, (_, r) => [r.relativePath]),
+    trashEntries: fileAction(
+      "trash-entries",
       WS_METHODS.projectsTrashEntries,
-      (input) => input.relativePaths,
+      (i) => i.relativePaths,
     ),
-    discardChanges: fileActionCommand(
-      "environment-data:projects:discard-changes",
+    discardChanges: fileAction(
+      "discard-changes",
       WS_METHODS.projectsDiscardChanges,
-      (input) => input.relativePaths,
+      (i) => i.relativePaths,
     ),
     writeFile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:write-file",

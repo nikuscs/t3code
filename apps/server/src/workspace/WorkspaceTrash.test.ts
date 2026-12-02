@@ -36,7 +36,7 @@ describe("WorkspaceTrash", () => {
           }),
         ),
       );
-      expect(error._tag).toBe("WorkspaceTrashUnavailableError");
+      expect(error).toMatchObject({ _tag: "WorkspaceTrashError", reason: "unavailable" });
     }),
   );
 
@@ -56,7 +56,7 @@ describe("WorkspaceTrash", () => {
           stderrInvalidUtf8: false,
         }),
       );
-      expect(error._tag).toBe("WorkspaceTrashUnavailableError");
+      expect(error).toMatchObject({ _tag: "WorkspaceTrashError", reason: "unavailable" });
     }),
   );
 
@@ -75,7 +75,7 @@ describe("WorkspaceTrash", () => {
           stderrInvalidUtf8: false,
         }),
       );
-      expect(error._tag).toBe("WorkspaceTrashFailedError");
+      expect(error).toMatchObject({ _tag: "WorkspaceTrashError", reason: "failed" });
     }),
   );
 });

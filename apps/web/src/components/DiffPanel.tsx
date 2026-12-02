@@ -36,7 +36,6 @@ import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useOpenInPreferredEditor } from "../editorPreferences";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { useDiffEntryContextMenu } from "./diffs/useDiffEntryContextMenu";
-import { changedFilesForWorkspace } from "./files/fileActions.logic";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import {
   joinDiffFilePath,
@@ -1017,32 +1016,9 @@ export default function DiffPanel({
     environmentId: activeThread?.environmentId ?? null,
     threadRef: panelThreadRef,
     cwd: activeCwd,
-    changedFiles: changedFilesForWorkspace(gitStatusQuery.data, activeCwd),
-    workspacePath: (entry) => {
-      const repositoryFile = repositoryFileTarget(entry.path);
-      if (repositoryFile !== null && repositoryFile.cwd !== undefined)
-        return repositoryFile.threadPath;
-      return resolveDiffPathForWorkspace({
-        filePath: repositoryFile?.path ?? entry.path,
-        workspaceRoot: activeCwd,
-        repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
-      });
-    },
-    fileTarget: (entry) => {
-      const repositoryFile = repositoryFileTarget(entry.path);
-      return repositoryFile?.cwd === undefined
-        ? {
-            environmentId: activeThread?.environmentId ?? null,
-            filePath: entry.path,
-            workspaceRoot: activeCwd,
-            repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
-          }
-        : {
-            environmentId: activeThread?.environmentId ?? null,
-            filePath: repositoryFile.path,
-            workspaceRoot: repositoryFile.cwd,
-          };
-    },
+    repositoryRoot: diffPathRepositoryRoot,
+    gitStatus: gitStatusQuery.data,
+    repositoryFileTarget,
     openFile: openDiffFile,
   });
   const toggleDiffFileCollapsed = useStableCallback((fileKey: string) => {

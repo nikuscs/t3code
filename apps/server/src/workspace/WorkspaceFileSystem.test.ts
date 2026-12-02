@@ -77,7 +77,10 @@ const layerTrashTest = Layer.succeed(WorkspaceTrash.WorkspaceTrash, {
     Effect.gen(function* () {
       const base = findFixtureBase(absolutePaths[0] ?? "");
       if (NodeFS.existsSync(NodePath.join(base, NO_TRASH_MARKER))) {
-        return yield* new WorkspaceTrash.WorkspaceTrashUnavailableError({ platform: "test" });
+        return yield* new WorkspaceTrash.WorkspaceTrashError({
+          reason: "unavailable",
+          platform: "test",
+        });
       }
       absolutePaths.forEach((absolutePath, index) =>
         NodeFS.renameSync(
@@ -1106,7 +1109,11 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
     const tagOf = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.flip,
-        Effect.map((error) => error._tag),
+        Effect.map((error) =>
+          "reason" in error && typeof error.reason === "string"
+            ? `${error._tag}:${error.reason}`
+            : error._tag,
+        ),
       );
 
     const isCaseInsensitive = (folder: string) => {
@@ -1128,11 +1135,11 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         expect(yield* create("a/../../escape.txt")).toBe("WorkspacePathOutsideRootError");
         expect(yield* create(NodePath.join(base, "abs.txt"))).toBe("WorkspacePathOutsideRootError");
         expect(yield* create(".git/hooks/pre-commit")).toBe("WorkspaceFilePathEscapeError");
-        expect(yield* create("a//b.txt")).toBe("WorkspaceInvalidPathError");
-        expect(yield* create("a/./b.txt")).toBe("WorkspaceInvalidPathError");
-        expect(yield* create("nul\0.txt")).toBe("WorkspaceInvalidPathError");
+        expect(yield* create("a//b.txt")).toBe("WorkspaceEntryError:invalid_path");
+        expect(yield* create("a/./b.txt")).toBe("WorkspaceEntryError:invalid_path");
+        expect(yield* create("nul\0.txt")).toBe("WorkspaceEntryError:invalid_path");
         if ((yield* HostProcess.Platform) !== "win32") {
-          expect(yield* create("back\\slash.txt")).toBe("WorkspaceInvalidPathError");
+          expect(yield* create("back\\slash.txt")).toBe("WorkspaceEntryError:invalid_path");
         }
         expect(
           yield* tagOf(
@@ -1210,10 +1217,10 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         expect(read("src/deep/new.ts")).toBe("");
         expect(
           yield* tagOf(fs.createEntry({ cwd: ws, relativePath: "src/deep/new.ts", kind: "file" })),
-        ).toBe("WorkspaceEntryExistsError");
+        ).toBe("WorkspaceEntryError:target_exists");
         expect(
           yield* tagOf(fs.createEntry({ cwd: ws, relativePath: "docs/guides", kind: "file" })),
-        ).toBe("WorkspaceEntryExistsError");
+        ).toBe("WorkspaceEntryError:target_exists");
 
         write("a.txt", "a");
         write("b.txt", "b");
@@ -1226,20 +1233,20 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
           yield* tagOf(
             fs.moveEntry({ cwd: ws, relativePath: "moved.txt", newRelativePath: "b.txt" }),
           ),
-        ).toBe("WorkspaceEntryExistsError");
+        ).toBe("WorkspaceEntryError:target_exists");
         expect(
           yield* tagOf(fs.moveEntry({ cwd: ws, relativePath: "dir", newRelativePath: "empty" })),
-        ).toBe("WorkspaceEntryExistsError");
+        ).toBe("WorkspaceEntryError:target_exists");
         expect(
           yield* tagOf(
             fs.moveEntry({ cwd: ws, relativePath: "dir", newRelativePath: "dir/sub/dir" }),
           ),
-        ).toBe("WorkspacePathIntoItselfError");
+        ).toBe("WorkspaceEntryError:into_itself");
         expect(
           yield* tagOf(
             fs.moveEntry({ cwd: ws, relativePath: "missing.txt", newRelativePath: "c.txt" }),
           ),
-        ).toBe("WorkspaceEntryNotFoundError");
+        ).toBe("WorkspaceEntryError:not_found");
 
         // Case-only rename works on case-insensitive volumes while conflicts still fail.
         yield* fs.moveEntry({ cwd: ws, relativePath: "moved.txt", newRelativePath: "MOVED.txt" });
@@ -1250,7 +1257,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
             yield* tagOf(
               fs.moveEntry({ cwd: ws, relativePath: "b.txt", newRelativePath: "moved.txt" }),
             ),
-          ).toBe("WorkspaceEntryExistsError");
+          ).toBe("WorkspaceEntryError:target_exists");
         }
 
         // Copy picks the first free copy name on rename and fails on conflict when requested.
@@ -1288,7 +1295,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
               onConflict: "fail",
             }),
           ),
-        ).toBe("WorkspaceEntryExistsError");
+        ).toBe("WorkspaceEntryError:target_exists");
         expect(
           yield* tagOf(
             fs.copyEntry({
@@ -1298,7 +1305,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
               onConflict: "fail",
             }),
           ),
-        ).toBe("WorkspacePathIntoItselfError");
+        ).toBe("WorkspaceEntryError:into_itself");
         expect(list("empty")).toEqual([]);
       }),
     );
@@ -1322,7 +1329,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         const noTrash = yield* makeActionFixture({ trash: false });
         noTrash.write("a.txt");
         expect(yield* tagOf(fs.trashEntries({ cwd: noTrash.ws, relativePaths: ["a.txt"] }))).toBe(
-          "WorkspaceTrashUnavailableError",
+          "WorkspaceTrashError:unavailable",
         );
         expect(noTrash.list()).toEqual(["a.txt"]);
         expect(
@@ -1390,7 +1397,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
     );
 
     it.effect(
-      "discardChanges returns WorkspaceTrashUnavailableError without silent delete, and deletes permanently only when confirmed",
+      "discardChanges returns WorkspaceTrashError(unavailable) without silent delete, and deletes permanently only when confirmed",
       () =>
         Effect.gen(function* () {
           const fs = yield* WorkspaceFileSystem.WorkspaceFileSystem;
@@ -1407,7 +1414,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
                 relativePaths: ["tracked.txt", "staged-new.txt", "untracked.txt"],
               }),
             ),
-          ).toBe("WorkspaceTrashUnavailableError");
+          ).toBe("WorkspaceTrashError:unavailable");
           // Nothing was restored or deleted before confirmation.
           expect(read("tracked.txt")).toBe("edited");
           expect(read("staged-new.txt")).toBe("precious");

@@ -1,4 +1,3 @@
-import { useRightPanelStore } from "~/rightPanelStore";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -2017,14 +2016,6 @@ function FilePreviewPanelContent({
                 }}
                 answersPanelFind={!previewPath}
                 workspaceMutationId={workspaceMutationId}
-                {...(hostFolderPath === null
-                  ? {
-                      onEntryMoved: (fromPath: string, toPath: string) =>
-                        useRightPanelStore
-                          .getState()
-                          .renameFileSurfaces(threadRef, fromPath, toPath),
-                    }
-                  : {})}
                 {...(previewPath
                   ? {
                       onRefreshSelectedFile: () => {

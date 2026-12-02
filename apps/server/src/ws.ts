@@ -754,62 +754,32 @@ function projectFileFailureContext(
   }
 }
 
-const FILE_ACTION_FAILURE_BY_TAG = {
-  WorkspaceEntryExistsError: "target_exists",
-  WorkspaceEntryNotFoundError: "not_found",
-  WorkspaceInvalidPathError: "invalid_path",
-  WorkspacePathIntoItselfError: "into_itself",
-  WorkspacePathOutsideRootError: "outside_root",
-  WorkspaceFilePathEscapeError: "outside_root",
-  UnknownWorkspaceError: "outside_root",
-  WorkspaceTrashUnavailableError: "trash_unavailable",
-  GitNotARepositoryError: "not_a_repository",
-  WorkspaceEntryOperationError: "operation_failed",
-  WorkspaceTrashFailedError: "operation_failed",
-  GitCommandError: "operation_failed",
-} as const satisfies Record<
-  Exclude<
-    WorkspaceFileSystem.WorkspaceFileActionError["_tag"],
-    "WorkspaceFileSystemOperationError"
-  >,
-  ProjectFileActionFailure
->;
-
-function toProjectFileActionError(
-  cwd: string,
+function toProjectFileActionFailure(
   error: WorkspaceFileSystem.WorkspaceFileActionError,
-): ProjectFileActionError {
-  const code =
-    error._tag === "WorkspaceFileSystemOperationError"
-      ? (error.cause as NodeJS.ErrnoException | undefined)?.code
-      : undefined;
-  const failure: ProjectFileActionFailure =
-    error._tag === "WorkspaceFileSystemOperationError"
-      ? code === "ENOENT"
+): ProjectFileActionFailure {
+  switch (error._tag) {
+    case "WorkspaceEntryError":
+      return error.reason;
+    case "WorkspaceTrashError":
+      return error.reason === "unavailable" ? "trash_unavailable" : "operation_failed";
+    case "WorkspacePathOutsideRootError":
+    case "WorkspaceFilePathEscapeError":
+    case "UnknownWorkspaceError":
+      return "outside_root";
+    case "GitNotARepositoryError":
+      return "not_a_repository";
+    case "WorkspaceFileSystemOperationError": {
+      const code = (error.cause as NodeJS.ErrnoException | undefined)?.code;
+      return code === "ENOENT"
         ? "not_found"
         : code === "EEXIST" || code === "ENOTEMPTY"
           ? "target_exists"
-          : "operation_failed"
-      : FILE_ACTION_FAILURE_BY_TAG[error._tag];
-  const relativePath = "relativePath" in error ? error.relativePath : undefined;
-  return new ProjectFileActionError({
-    cwd,
-    failure,
-    ...(relativePath === undefined ? {} : { relativePath }),
-    cause: error,
-  });
+          : "operation_failed";
+    }
+    case "GitCommandError":
+      return "operation_failed";
+  }
 }
-
-const fileActionHandler =
-  <I extends { readonly cwd: string }, A>(
-    run: (input: I) => Effect.Effect<A, WorkspaceFileSystem.WorkspaceFileActionError>,
-    after: (cwd: string) => Effect.Effect<void>,
-  ) =>
-  (input: I) =>
-    run(input).pipe(
-      Effect.tap(() => after(input.cwd)),
-      Effect.mapError((cause) => toProjectFileActionError(input.cwd, cause)),
-    );
 
 const PROVIDER_STATUS_DEBOUNCE_MS = 200;
 
@@ -2095,6 +2065,26 @@ export const layerWsRpc = (
           .refreshStatus(cwd)
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
+      const fileAction =
+        <I extends { readonly cwd: string }, A>(
+          run: (input: I) => Effect.Effect<A, WorkspaceFileSystem.WorkspaceFileActionError>,
+        ) =>
+        (input: I) =>
+          run(input).pipe(
+            Effect.tap(() => refreshGitStatus(input.cwd)),
+            Effect.mapError(
+              (cause) =>
+                new ProjectFileActionError({
+                  cwd: input.cwd,
+                  failure: toProjectFileActionFailure(cause),
+                  ...("relativePath" in cause && cause.relativePath !== undefined
+                    ? { relativePath: cause.relativePath }
+                    : {}),
+                  cause,
+                }),
+            ),
+          );
+
       const getOrchestrationV2ArchivedShellSnapshot = Effect.gen(function* () {
         const { threads, projects, snapshotSequence } = yield* loadShellSnapshotParts({
           sql,
@@ -3372,26 +3362,11 @@ export const layerWsRpc = (
                 }),
             ),
           ),
-        [WS_METHODS.projectsCreateEntry]: fileActionHandler(
-          workspaceFileSystem.createEntry,
-          refreshGitStatus,
-        ),
-        [WS_METHODS.projectsMoveEntry]: fileActionHandler(
-          workspaceFileSystem.moveEntry,
-          refreshGitStatus,
-        ),
-        [WS_METHODS.projectsCopyEntry]: fileActionHandler(
-          workspaceFileSystem.copyEntry,
-          refreshGitStatus,
-        ),
-        [WS_METHODS.projectsTrashEntries]: fileActionHandler(
-          workspaceFileSystem.trashEntries,
-          refreshGitStatus,
-        ),
-        [WS_METHODS.projectsDiscardChanges]: fileActionHandler(
-          workspaceFileSystem.discardChanges,
-          refreshGitStatus,
-        ),
+        [WS_METHODS.projectsCreateEntry]: fileAction(workspaceFileSystem.createEntry),
+        [WS_METHODS.projectsMoveEntry]: fileAction(workspaceFileSystem.moveEntry),
+        [WS_METHODS.projectsCopyEntry]: fileAction(workspaceFileSystem.copyEntry),
+        [WS_METHODS.projectsTrashEntries]: fileAction(workspaceFileSystem.trashEntries),
+        [WS_METHODS.projectsDiscardChanges]: fileAction(workspaceFileSystem.discardChanges),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(

@@ -268,8 +268,6 @@ interface RightPanelStoreState {
   /** Agent-driven activation. Not a user action, so it does not move keyboard focus. */
   revealSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
   closeSurface: (ref: ScopedThreadRef, surfaceId: string) => void;
-  /** Points file tabs at a renamed or moved path, including tabs below a moved folder. */
-  renameFileSurfaces: (ref: ScopedThreadRef, fromPath: string, toPath: string) => void;
   closeSurfaces: (ref: ScopedThreadRef, surfaceIds: readonly string[]) => void;
   closeOtherSurfaces: (ref: ScopedThreadRef, surfaceId: string) => void;
   closeSurfacesToRight: (ref: ScopedThreadRef, surfaceId: string) => void;
@@ -1233,37 +1231,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
           automaticUpdate(state, scopedThreadKey(ref), (current) => activated(current, surfaceId)),
         ),
       closeSurface: (ref, surfaceId) => get().closeSurfaces(ref, [surfaceId]),
-      renameFileSurfaces: (ref, fromPath, toPath) =>
-        set((state) =>
-          automaticUpdate(state, scopedThreadKey(rightPanelHostRef(ref)), (current) => {
-            const renamed = new Map<string, RightPanelSurface>();
-            for (const surface of current.surfaces) {
-              if (surface.kind !== "file" || surface.attachment) continue;
-              const path = surface.relativePath;
-              if (path !== fromPath && !path.startsWith(`${fromPath}/`)) continue;
-              const nextPath = `${toPath}${path.slice(fromPath.length)}`;
-              renamed.set(surface.id, {
-                ...surface,
-                ...fileSurface(nextPath, surface.revealLine, surface.revealRequestId),
-              });
-            }
-            if (renamed.size === 0) return current;
-            const seen = new Set<string>();
-            const surfaces = current.surfaces.flatMap((surface) => {
-              const next = renamed.get(surface.id) ?? surface;
-              if (seen.has(next.id)) return [];
-              seen.add(next.id);
-              return [next];
-            });
-            const active =
-              current.activeSurfaceId === null ? undefined : renamed.get(current.activeSurfaceId);
-            return {
-              ...current,
-              surfaces,
-              activeSurfaceId: active?.id ?? current.activeSurfaceId,
-            };
-          }),
-        ),
       closeSurfaces: (ref, surfaceIds) => {
         const closing = new Set(surfaceIds);
         set((state) =>

@@ -8025,25 +8025,20 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       ),
     );
 
-  const isAtOrInside = (parent: string, child: string) => {
-    const relative = path.relative(parent, child);
-    return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-  };
-
   const discardChanges: GitVcsDriver.GitVcsDriver["Service"]["discardChanges"] = Effect.fn(
     "GitVcsDriver.discardChanges",
   )(function* (input) {
-    const repository = yield* execute({
+    const repo = yield* execute({
       operation: "GitVcsDriver.discardChanges.prefix",
       cwd: input.cwd,
       args: ["rev-parse", "--show-prefix"],
       allowNonZeroExit: true,
     });
-    if (repository.exitCode !== 0) {
+    if (repo.exitCode !== 0) {
       return yield* new GitVcsDriver.GitNotARepositoryError({ cwd: input.cwd });
     }
-    const prefix = repository.stdout.replace(/\r?\n$/, "");
-    const pathspec = (topRelativePath: string) => `:(top,literal)${topRelativePath}`;
+    const prefix = repo.stdout.replace(/\r?\n$/, "");
+    const pathspec = (topPath: string) => `:(top,literal)${topPath}`;
     const status = yield* execute({
       operation: "GitVcsDriver.discardChanges.status",
       cwd: input.cwd,
@@ -8054,62 +8049,47 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         "--untracked-files=all",
         "--no-renames",
         "--",
-        ...input.relativePaths.map((relativePath) => pathspec(`${prefix}${relativePath}`)),
+        ...input.relativePaths.map((p) => pathspec(`${prefix}${p}`)),
       ],
     });
-    const indexedPaths: string[] = [];
-    const stagedNewPaths: string[] = [];
-    const untrackedPaths: string[] = [];
+    const indexed: string[] = [];
+    const stagedNew: string[] = [];
+    const untracked: string[] = [];
     for (const record of status.stdout.split("\0")) {
-      if (record.length === 0) continue;
-      const filePath = parsePorcelainPath(record);
+      const filePath = record ? parsePorcelainPath(record) : null;
       if (filePath === null) continue;
-      if (record.startsWith("? ")) {
-        untrackedPaths.push(filePath);
-      } else if (record.startsWith("1 ") || record.startsWith("u ")) {
-        indexedPaths.push(filePath);
-        if (record.startsWith("1 A")) stagedNewPaths.push(filePath);
+      if (record.startsWith("? ")) untracked.push(filePath);
+      else if (record.startsWith("1 ") || record.startsWith("u ")) {
+        indexed.push(filePath);
+        if (record.startsWith("1 A")) stagedNew.push(filePath);
       }
     }
-    if (indexedPaths.length === 0 && untrackedPaths.length === 0) {
-      return { restored: 0, removed: 0 };
-    }
+    if (indexed.length === 0 && untracked.length === 0) return { restored: 0, removed: 0 };
 
     const hasHead =
-      indexedPaths.length > 0 &&
+      indexed.length > 0 &&
       (yield* execute({
         operation: "GitVcsDriver.discardChanges.head",
         cwd: input.cwd,
         args: ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
         allowNonZeroExit: true,
       })).exitCode === 0;
-    const removedTopPaths = hasHead
-      ? [...stagedNewPaths, ...untrackedPaths]
-      : [...indexedPaths, ...untrackedPaths];
-    const candidateAbsolutePaths = [
-      ...new Set(
-        removedTopPaths.map((topPath) =>
-          path.join(input.cwd, ...topPath.slice(prefix.length).split("/")),
+    const removedTop = [...new Set([...(hasHead ? stagedNew : indexed), ...untracked])];
+    const removable = yield* Effect.filter(
+      removedTop.map((p) => path.join(input.cwd, ...p.slice(prefix.length).split("/"))),
+      (p) =>
+        fileSystem.lstat(p).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
         ),
-      ),
-    ];
-    const removable = yield* Effect.filter(candidateAbsolutePaths, (absolutePath) =>
-      fileSystem.lstat(absolutePath).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      ),
     );
 
     // Move staged-new and untracked files out before git restore deletes staged additions from disk.
-    if (removable.length > 0) {
-      yield* input.removePaths(removable);
-    }
+    if (removable.length > 0) yield* input.removePaths(removable);
 
-    if (indexedPaths.length > 0) {
+    if (indexed.length > 0) {
       yield* execute({
-        operation: hasHead
-          ? "GitVcsDriver.discardChanges.restore"
-          : "GitVcsDriver.discardChanges.unstage",
+        operation: `GitVcsDriver.discardChanges.${hasHead ? "restore" : "unstage"}`,
         cwd: input.cwd,
         args: [
           ...(hasHead
@@ -8118,42 +8098,30 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           "--pathspec-from-file=-",
           "--pathspec-file-nul",
         ],
-        stdin: indexedPaths.map(pathspec).join("\0"),
+        stdin: indexed.map(pathspec).join("\0"),
       });
     }
 
     if (removable.length > 0) {
-      // Folders the selection emptied go too, like `git clean -d`, but never above a selected path.
-      const selectedAbsolutePaths = input.relativePaths.map((relativePath) =>
-        path.join(input.cwd, ...relativePath.split("/")),
-      );
-      for (const entryPath of selectedAbsolutePaths) {
-        const folders = new Set(
-          removable
-            .map((removed) => path.dirname(removed))
-            .filter((folder) => isAtOrInside(entryPath, folder)),
-        );
-        for (const folder of [...folders].toSorted((a, b) => b.length - a.length)) {
-          for (
-            let current = folder;
-            isAtOrInside(entryPath, current);
-            current = path.dirname(current)
-          ) {
-            const removedDir = yield* removeEmptyDirectory(current).pipe(
-              Effect.orElseSucceed(() => false),
-            );
-            if (!removedDir) break;
-          }
+      const selected = input.relativePaths.map((p) => path.join(input.cwd, ...p.split("/")));
+      const inSelection = (dir: string) =>
+        selected.some((sel) => {
+          const rel = path.relative(sel, dir);
+          return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+        });
+      for (const dir of [...new Set(removable.map((p) => path.dirname(p)))].toSorted(
+        (a, b) => b.length - a.length,
+      )) {
+        for (let cur = dir; inSelection(cur); cur = path.dirname(cur)) {
+          if (!(yield* removeEmptyDirectory(cur).pipe(Effect.orElseSucceed(() => false)))) break;
         }
       }
     }
 
-    return hasHead
-      ? {
-          restored: indexedPaths.length - stagedNewPaths.length,
-          removed: stagedNewPaths.length + untrackedPaths.length,
-        }
-      : { restored: 0, removed: indexedPaths.length + untrackedPaths.length };
+    return {
+      restored: hasHead ? indexed.length - stagedNew.length : 0,
+      removed: (hasHead ? stagedNew.length : indexed.length) + untracked.length,
+    };
   });
 
   // Forwarders retain the underlying Git operation spans.

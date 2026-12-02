@@ -1,126 +1,95 @@
 import type {
-  ContextMenuItem,
   ContextMenuSource,
   EnvironmentId,
   ScopedThreadRef,
+  VcsStatusResult,
 } from "@t3tools/contracts";
 import { useGT } from "gt-react";
 
-import { joinDiffFilePath } from "~/diffFileActions";
-import {
-  type FileContextMenuAction,
-  type FileContextMenuTarget,
-  useFileContextMenu,
-} from "~/fileContextMenu";
-import { readLocalApi } from "~/localApi";
+import { joinDiffFilePath, resolveDiffPathForWorkspace } from "~/diffFileActions";
 import { useRightPanelStore } from "~/rightPanelStore";
 
-import { hasChangedEntries } from "../files/fileActions.logic";
-import { copyTextWithToast, useFileActions } from "../files/useFileActions";
+import {
+  changedFilesForWorkspace,
+  hasChangedEntries,
+  useFileActions,
+  withSeparatorBefore,
+} from "../files/useFileActions";
 
-interface DiffEntry {
-  /** As the diff names it: repository-relative, or absolute for some tool-call diffs. */
-  readonly path: string;
-  readonly kind: "file" | "directory";
-}
-
-/**
- * The Changes list's row menu: open or reveal the file, copy its path, and discard its working
- * tree changes. Discard works on paths inside the thread's folder, where the server can write.
- */
 export function useDiffEntryContextMenu(input: {
   readonly environmentId: EnvironmentId | null;
   readonly threadRef: ScopedThreadRef | null;
   readonly cwd: string | undefined;
-  /** Workspace-relative files with uncommitted changes. */
-  readonly changedFiles: ReadonlySet<string>;
-  /** Maps a diff path into the thread's folder, or null when it lies elsewhere. */
-  readonly workspacePath: (entry: DiffEntry) => string | null;
-  /** The editor and file-manager target for a diff path. */
-  readonly fileTarget: (entry: DiffEntry) => FileContextMenuTarget;
+  readonly repositoryRoot: string | undefined;
+  readonly gitStatus: Pick<VcsStatusResult, "isRepo" | "workingTree"> | null | undefined;
+  readonly repositoryFileTarget: (filePath: string) => {
+    readonly path: string;
+    readonly threadPath: string | null;
+    readonly cwd: string | undefined;
+  } | null;
   readonly openFile: (diffPath: string) => void;
 }) {
   const gt = useGT();
-  const fileContextMenu = useFileContextMenu(input.environmentId);
+  const changedFiles = changedFilesForWorkspace(input.gitStatus, input.cwd);
   const fileActions = useFileActions({
     environmentId: input.environmentId,
     cwd: input.cwd ?? null,
   });
 
   const show = (
-    entry: DiffEntry,
+    entry: { readonly path: string; readonly kind: "file" | "directory" },
     position: { readonly x: number; readonly y: number },
     source?: ContextMenuSource,
   ) => {
-    const api = readLocalApi();
-    if (!api) return;
-    const workspacePath = input.workspacePath(entry);
+    const repoFile = input.repositoryFileTarget(entry.path);
+    const hasRepoCwd = repoFile?.cwd !== undefined;
+    const repositoryRoot = hasRepoCwd || repoFile ? undefined : input.repositoryRoot;
     const fileTarget = {
-      ...input.fileTarget(entry),
+      environmentId: input.environmentId,
       isDirectory: entry.kind === "directory",
+      filePath: hasRepoCwd ? repoFile.path : entry.path,
+      workspaceRoot: hasRepoCwd ? repoFile.cwd : input.cwd,
+      repositoryRoot,
     };
-    const fileMenuItems = fileContextMenu.buildItems(fileTarget);
-    const hasChanges =
-      workspacePath !== null && hasChangedEntries([workspacePath], input.changedFiles);
+    const workspacePath = hasRepoCwd
+      ? repoFile.threadPath
+      : resolveDiffPathForWorkspace(fileTarget);
     const absolutePath =
       workspacePath !== null && input.cwd ? joinDiffFilePath(input.cwd, workspacePath) : null;
-    const items: ContextMenuItem[] = [
-      ...(entry.kind === "file"
-        ? [{ id: "open-file", label: gt({ context: "verb, opens a file in T3" })`Open file` }]
-        : []),
-      {
-        id: "reveal-in-files",
-        label: gt`Reveal in Files`,
-        disabled: workspacePath === null || input.threadRef === null,
+    const canDiscard =
+      fileActions.canWrite &&
+      workspacePath !== null &&
+      hasChangedEntries([workspacePath], changedFiles);
+
+    void fileActions.showContextMenu({
+      fileTarget,
+      position,
+      ...(source && { source }),
+      absolutePaths: absolutePath ? [absolutePath] : [],
+      relativePaths: workspacePath ? [workspacePath] : [],
+      buildItems: (fileMenuItems) => [
+        ...(entry.kind === "file"
+          ? [{ id: "open-file", label: gt({ context: "verb, opens a file in T3" })`Open file` }]
+          : []),
+        {
+          id: "reveal-in-files",
+          label: gt`Reveal in Files`,
+          disabled: workspacePath === null || input.threadRef === null,
+        },
+        ...withSeparatorBefore(fileMenuItems),
+        ...fileActions.copyPathItems(absolutePath === null, workspacePath === null),
+        fileActions.discardItem(!canDiscard),
+      ],
+      onAction: (clicked) => {
+        if (clicked === "open-file") input.openFile(entry.path);
+        else if (
+          clicked === "reveal-in-files" &&
+          workspacePath !== null &&
+          input.threadRef !== null
+        )
+          useRightPanelStore.getState().openFile(input.threadRef, workspacePath);
       },
-      ...fileMenuItems.map((item, index) =>
-        index === 0 ? { ...item, separatorBefore: true } : item,
-      ),
-      {
-        id: "copy-path",
-        label: gt`Copy path`,
-        disabled: absolutePath === null,
-        separatorBefore: true,
-      },
-      {
-        id: "copy-relative-path",
-        label: gt`Copy relative path`,
-        disabled: workspacePath === null,
-      },
-      {
-        id: "discard",
-        label: gt`Discard changes`,
-        destructive: true,
-        disabled: !fileActions.canWrite || !hasChanges,
-        separatorBefore: true,
-      },
-    ];
-    void (async () => {
-      const clicked = await api.contextMenu.show(items, position, source);
-      if (clicked === null) return;
-      if (fileMenuItems.some((item) => item.id === clicked) || clicked.startsWith("editor:")) {
-        await fileContextMenu.activate(clicked as FileContextMenuAction, fileTarget);
-        return;
-      }
-      switch (clicked) {
-        case "open-file":
-          input.openFile(entry.path);
-          return;
-        case "reveal-in-files":
-          if (workspacePath !== null && input.threadRef !== null)
-            useRightPanelStore.getState().openFile(input.threadRef, workspacePath);
-          return;
-        case "copy-path":
-        case "copy-relative-path": {
-          const text = clicked === "copy-path" ? absolutePath : workspacePath;
-          if (text !== null) await copyTextWithToast(text, gt`Failed to copy path`);
-          return;
-        }
-        case "discard":
-          if (workspacePath !== null) await fileActions.discard([workspacePath]);
-          return;
-      }
-    })();
+    });
   };
 
   return { show };

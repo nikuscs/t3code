@@ -19,6 +19,13 @@ import {
 import { useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { isHostPath } from "@t3tools/shared/path";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+
+import { contextMenuSourceOf } from "~/contextMenuSource";
+import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { m } from "~/i18n/messages";
+import { readLocalApi } from "~/localApi";
+import { toastManager } from "~/components/ui/toast";
 
 import {
   breadcrumbPathOf,
@@ -27,6 +34,7 @@ import {
   fileBreadcrumbParent,
   fileBreadcrumbs,
   isListableHostFolder,
+  joinHostPath,
 } from "./filePath";
 import { useProjectEntriesQuery } from "./projectFilesQueryState";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -309,6 +317,42 @@ export function FileBreadcrumbs(props: FileBreadcrumbsProps) {
   const currentIndex = breadcrumbs.findIndex((crumb) => crumb.path === currentPath);
   const gt = useGT();
 
+  const showCrumbMenu = async (crumb: FileBreadcrumb, event: React.MouseEvent) => {
+    const api = readLocalApi();
+    if (!api) return;
+    event.preventDefault();
+    const crumbIsHostPath = isHostPath(crumb.path);
+    const absolutePath = crumbIsHostPath
+      ? crumb.path
+      : crumb.path === ""
+        ? props.cwd
+        : joinHostPath(props.cwd, crumb.path);
+    const clicked = await api.contextMenu.show(
+      [
+        { id: "copy-path", label: gt`Copy path` },
+        {
+          id: "copy-relative-path",
+          label: gt`Copy relative path`,
+          disabled: crumbIsHostPath || crumb.path === "",
+        },
+      ],
+      { x: event.clientX, y: event.clientY },
+      contextMenuSourceOf(event),
+    );
+    const text =
+      clicked === "copy-path" ? absolutePath : clicked === "copy-relative-path" ? crumb.path : null;
+    if (text === null) return;
+    try {
+      await writeTextToClipboard(text);
+    } catch (error) {
+      toastManager.add({
+        type: "error",
+        title: gt`Failed to copy path`,
+        description: thrownErrorMessage(error, m) ?? gt`An error occurred.`,
+      });
+    }
+  };
+
   return (
     <nav aria-label={gt`File path`} className="flex h-full">
       <ol className="flex items-center">
@@ -320,6 +364,7 @@ export function FileBreadcrumbs(props: FileBreadcrumbsProps) {
               className="flex min-w-0 shrink-0 items-center"
               data-file-crumb
               data-current-file-crumb={current}
+              onContextMenu={(event) => void showCrumbMenu(crumb, event)}
             >
               {current ? (
                 <span aria-current="page">

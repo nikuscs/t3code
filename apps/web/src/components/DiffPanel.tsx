@@ -34,7 +34,10 @@ import { useCodeViewFileReveal } from "./diffs/useCodeViewFileReveal";
 import { useCodeViewScrollRestore } from "./diffs/useCodeViewScrollRestore";
 import { useFilesystemReadAccess } from "~/state/filesystem";
 import { useOpenInPreferredEditor } from "../editorPreferences";
-import { useFileContextMenuHandler } from "../fileContextMenu";
+import { type FileContextMenuTarget } from "../fileContextMenu";
+import { contextMenuSourceOf } from "../contextMenuSource";
+import { useDiffEntryContextMenu } from "./diffs/useDiffEntryContextMenu";
+import { workspaceRelativeChangedFiles } from "./files/fileActions.logic";
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import {
   joinDiffFilePath,
@@ -302,7 +305,6 @@ export default function DiffPanel({
   const serverConfig = useAtomValue(
     serverEnvironment.configValueAtom(activeThread?.environmentId ?? null),
   );
-  const onFileContextMenu = useFileContextMenuHandler(activeThread?.environmentId ?? null);
   const openInPreferredEditor = useOpenInPreferredEditor(
     activeThread?.environmentId ?? null,
     serverConfig?.availableEditors ?? [],
@@ -1012,6 +1014,46 @@ export default function DiffPanel({
       },
     });
   };
+  const diffMenuTarget = (filePath: string): FileContextMenuTarget => {
+    const repositoryFile = repositoryFileTarget(filePath);
+    return repositoryFile?.cwd === undefined
+      ? {
+          environmentId: activeThread?.environmentId ?? null,
+          filePath,
+          workspaceRoot: activeCwd,
+          repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
+        }
+      : {
+          environmentId: activeThread?.environmentId ?? null,
+          filePath: repositoryFile.path,
+          workspaceRoot: repositoryFile.cwd,
+        };
+  };
+  const diffEntryMenu = useDiffEntryContextMenu({
+    environmentId: activeThread?.environmentId ?? null,
+    threadRef: panelThreadRef,
+    cwd: activeCwd,
+    changedFiles:
+      gitStatusQuery.data?.isRepo && activeCwd
+        ? workspaceRelativeChangedFiles(
+            gitStatusQuery.data.workingTree.files.map((file) => file.path),
+            gitStatusQuery.data.workingTree.rootPath ?? activeCwd,
+            activeCwd,
+          )
+        : new Set(),
+    workspacePath: (entry) => {
+      const repositoryFile = repositoryFileTarget(entry.path);
+      if (repositoryFile !== null && repositoryFile.cwd !== undefined)
+        return repositoryFile.threadPath;
+      return resolveDiffPathForWorkspace({
+        filePath: repositoryFile?.path ?? entry.path,
+        workspaceRoot: activeCwd,
+        repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
+      });
+    },
+    fileTarget: (entry) => diffMenuTarget(entry.path),
+    openFile: openDiffFile,
+  });
   const toggleDiffFileCollapsed = useStableCallback((fileKey: string) => {
     const file = renderableFileEntries.find((file) => file.fileKey === fileKey);
     if (lazySource && file) requestFile(resolveFileDiffPath(file.fileDiff));
@@ -1792,21 +1834,10 @@ export default function DiffPanel({
                     const filePath = title?.textContent;
                     if (!filePath) return;
                     event.preventDefault();
-                    const repositoryFile = repositoryFileTarget(filePath);
-                    onFileContextMenu(
-                      repositoryFile?.cwd === undefined
-                        ? {
-                            environmentId: activeThread?.environmentId ?? null,
-                            filePath,
-                            workspaceRoot: activeCwd,
-                            repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
-                          }
-                        : {
-                            environmentId: activeThread?.environmentId ?? null,
-                            filePath: repositoryFile.path,
-                            workspaceRoot: repositoryFile.cwd,
-                          },
-                      event,
+                    diffEntryMenu.show(
+                      { path: filePath, kind: "file" },
+                      { x: event.clientX, y: event.clientY },
+                      contextMenuSourceOf(event),
                     );
                   }}
                 >
@@ -1898,6 +1929,7 @@ export default function DiffPanel({
                       selectedPath={selectedFilePath}
                       revealRequestId={selectedFileRevealRequestId}
                       onSelectFile={revealDiffFile}
+                      onEntryContextMenu={(entry, position) => diffEntryMenu.show(entry, position)}
                     />
                   </FileExplorerPane>
                 ) : null}
@@ -1924,6 +1956,7 @@ export default function DiffPanel({
           </div>
         </>
       )}
+      {diffEntryMenu.dialog}
     </DiffPanelShell>
   );
 }

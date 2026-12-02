@@ -21946,5 +21946,87 @@
   "9ed416604a3e6a5f": "The conversation stays with the thread. Files stay in their current folder.",
   "6837963e9a802a65": "Current folder",
   "cf13d3cec58613fb": "No project",
-  "dbdefddd97dbdbac": "Move thread"
+  "dbdefddd97dbdbac": "Move thread",
+  "65969e9e095c969e": "Open file",
+  "c81158e7a46eb453": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["and ", ["count"], " more"],
+        "other": ["and ", ["count"], " more"]
+      }
+    ]
+  ],
+  "2b64128e567cf711": "A name is required.",
+  "1b86345f9f24f5e3": [["name"], " already exists here."],
+  "731fe07c7668680b": [["name"], " isn't a valid name."],
+  "5216fc94fd008e45": "New File…",
+  "cb436f3a8331e433": "New Folder…",
+  "c7cd550c62c262b2": "Cut",
+  "0a84a5b80719e644": "Copy",
+  "57a7f305194880b5": "Paste",
+  "11899bea4c1b6aed": "Duplicate",
+  "73d28359cd450c43": "Rename…",
+  "ecb27e0039c14788": "Delete",
+  "8e999a3e77c6d9cc": "New file",
+  "b746ff89419e03ef": "New folder",
+  "26a950b130709204": ["New name for ", ["name"]],
+  "0674144adf13a38d": "New folder name",
+  "520f7e4a70399cc1": "New file name",
+  "653d8588931f10ec": "File action failed",
+  "73d4efe966e0ead0": ["Moved to ", ["name"]],
+  "de2eef544f4f46d1": "Undo",
+  "f050370d802379ea": ["Copied to ", ["name"]],
+  "54cc409f4767ddae": ["Delete ", ["name"], "?"],
+  "7a9366a43a125510": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Delete ", ["count"], " item?"],
+        "other": ["Delete ", ["count"], " items?"]
+      }
+    ]
+  ],
+  "f55b6ff564b7d437": ["Discard changes in ", ["name"], "?"],
+  "e490cd46c0be4185": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Discard changes in ", ["count"], " item?"],
+        "other": ["Discard changes in ", ["count"], " items?"]
+      }
+    ]
+  ],
+  "6f84676cc7743e5d": "You can restore deleted items from the Trash.",
+  "f57ea5fc5cc3c944": "Move to Trash",
+  "52888bc9ebf64578": "Delete permanently?",
+  "e7630be7b7f1bdcf": "This computer has no Trash, so these items will be deleted permanently. This can't be undone.",
+  "ae51229185d4513f": "Delete permanently",
+  "a994d4e4accede16": "Deleted",
+  "2cbbd30782f839ce": "Moved to the Trash",
+  "6ae6f38495c2a2e3": "No changes to discard",
+  "282d154ebe3718d9": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " changed file goes back to its last commit."],
+        "other": [["count"], " changed files go back to their last commit."]
+      }
+    ]
+  ],
+  "8a05d6cac4ada6ff": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " untracked file moves to the Trash."],
+        "other": [["count"], " untracked files move to the Trash."]
+      }
+    ]
+  ],
+  "441ceede8ec971fe": "Discarded changes"
 }

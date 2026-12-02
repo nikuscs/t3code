@@ -51,6 +51,10 @@ vi.mock("~/fileContextMenu", () => ({
 const downloadFile = vi.fn();
 vi.mock("./useFileDownload", () => ({ useFileDownload: () => downloadFile }));
 vi.mock("~/hooks/useWorkspaceMutationRefresh", () => ({ useWorkspaceMutationRefresh: () => {} }));
+vi.mock("~/state/session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/session")>()),
+  useEnvironmentScope: () => true,
+}));
 
 function findTreeRow(path: string): HTMLElement | null {
   for (const host of document.querySelectorAll("*")) {
@@ -126,7 +130,8 @@ describe("FileBrowserPanel", () => {
     }
 
     await openRowMenu("src/");
-    const copyPath = page.getByRole("menuitem", { name: "Copy path", exact: true });
+    // The accessible name ends with the shortcut hint.
+    const copyPath = page.getByRole("menuitem", { name: /^Copy path,/ });
     const download = page.getByRole("menuitem", { name: "Download", exact: true });
     await expect.element(copyPath).toBeVisible();
     expect(download.query()).toBeNull();
@@ -149,9 +154,56 @@ describe("FileBrowserPanel", () => {
     await userEvent.keyboard("{Tab}");
     row.focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await expect.element(download).toHaveFocus();
+    await expect.element(page.getByRole("menuitem", { name: "New File…" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect((row.getRootNode() as ShadowRoot).activeElement).toBe(row));
+  });
+
+  it("groups file actions, renames inline with F2 and enables Paste after a copy", async () => {
+    await using _screen = await render(
+      <FileBrowserPanel
+        environmentId={EnvironmentId.make("env-files")}
+        cwd="/repo"
+        projectName="repo"
+        selectedPath={null}
+        selectedPathRevealId={0}
+        onOpenFile={() => {}}
+        workspaceMutationId={null}
+      />,
+    );
+    using _menu = { [Symbol.dispose]: () => dismissContextMenu() };
+    await vi.waitFor(() => expect(findTreeRow("README.md")).not.toBeNull());
+    const openMenu = () =>
+      findTreeRow("README.md")!.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          button: 2,
+        }),
+      );
+    const paste = page.getByRole("menuitem", { name: /^Paste,/ });
+
+    openMenu();
+    await expect.element(paste).toBeDisabled();
+    await expect.element(page.getByRole("menuitem", { name: /^Rename…,/ })).toBeVisible();
+    await userEvent.click(page.getByRole("menuitem", { name: /^Copy,/ }));
+
+    openMenu();
+    await expect.element(paste).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+
+    const row = findTreeRow("README.md")!;
+    row.focus();
+    await userEvent.keyboard("{F2}");
+    const field = page.getByRole("textbox", { name: "New name for README.md" });
+    await expect.element(field).toHaveFocus();
+    const input = field.element() as HTMLInputElement;
+    expect([input.selectionStart, input.selectionEnd]).toEqual([0, "README".length]);
+    await userEvent.fill(field, "src");
+    await expect.element(page.getByRole("alert")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(field).not.toBeInTheDocument();
   });
 
   it("offers Open preview for markdown files and opens them rendered", async () => {

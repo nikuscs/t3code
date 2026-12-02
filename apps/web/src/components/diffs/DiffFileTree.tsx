@@ -1,4 +1,8 @@
-import type { GitStatusEntry } from "@pierre/trees";
+import type {
+  ContextMenuItem as FileTreeContextMenuItem,
+  ContextMenuOpenContext as FileTreeContextMenuOpenContext,
+  GitStatusEntry,
+} from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { T, useGT } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
@@ -40,6 +44,11 @@ interface DiffFileTreeProps {
   readonly headerAccessory?: ReactNode;
   readonly footer?: ReactNode;
   readonly className?: string;
+  /** Right-click on a row; folders come without a trailing slash. */
+  readonly onEntryContextMenu?: (
+    target: { readonly path: string; readonly kind: "file" | "directory" },
+    position: { readonly x: number; readonly y: number },
+  ) => void;
 }
 
 export function DiffFileTree({
@@ -51,6 +60,7 @@ export function DiffFileTree({
   headerAccessory,
   footer,
   className,
+  onEntryContextMenu,
 }: DiffFileTreeProps) {
   const gt = useGT();
   const { resolvedTheme } = useTheme();
@@ -89,7 +99,35 @@ export function DiffFileTree({
     }
   });
 
+  const contextMenuPointerRef = useRef<{ x: number; y: number; at: number } | null>(null);
+  const handleContextMenuOpen = useStableCallback(
+    (item: FileTreeContextMenuItem, context: FileTreeContextMenuOpenContext) => {
+      const pointer = contextMenuPointerRef.current;
+      const pointerIsFresh = pointer !== null && performance.now() - pointer.at < 1000;
+      context.close({ restoreFocus: !pointerIsFresh });
+      if (!onEntryContextMenu) return;
+      const anchor = context.anchorElement.getBoundingClientRect();
+      onEntryContextMenu(
+        item.kind === "directory"
+          ? { path: item.path.replace(/\/$/, ""), kind: "directory" }
+          : { path: presented.selectionPath(item.path), kind: "file" },
+        pointerIsFresh ? { x: pointer.x, y: pointer.y } : { x: anchor.left, y: anchor.bottom },
+      );
+    },
+  );
+
   const { model } = useFileTree({
+    ...(onEntryContextMenu
+      ? {
+          composition: {
+            contextMenu: {
+              triggerMode: "right-click" as const,
+              onOpen: (item: FileTreeContextMenuItem, context: FileTreeContextMenuOpenContext) =>
+                handleContextMenuOpen(item, context),
+            },
+          },
+        }
+      : {}),
     density: "compact",
     flattenEmptyDirectories: true,
     initialExpansion: "open",
@@ -229,6 +267,13 @@ export function DiffFileTree({
       <FileTree
         model={model}
         aria-label={ariaLabel}
+        onContextMenuCapture={(event) => {
+          contextMenuPointerRef.current = {
+            x: event.clientX,
+            y: event.clientY,
+            at: event.timeStamp,
+          };
+        }}
         onClickCapture={(event) => {
           if (
             event.defaultPrevented ||

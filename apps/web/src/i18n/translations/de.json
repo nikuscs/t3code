@@ -22318,5 +22318,54 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "a994d4e4accede16": "Gelöscht",
+  "d1358a12d37ed061": "Geändert",
+  "5796d94c638231e7": "Umbenannt",
+  "65969e9e095c969e": "Datei öffnen",
+  "bc07d30416a69397": "Ungültiger Name",
+  "26a950b130709204": ["Neuer Name für ", ["name"]],
+  "5216fc94fd008e45": "Neue Datei…",
+  "cb436f3a8331e433": "Neuer Ordner…",
+  "c7cd550c62c262b2": "Ausschneiden",
+  "0a84a5b80719e644": "Kopieren",
+  "57a7f305194880b5": "Einfügen",
+  "11899bea4c1b6aed": "Duplizieren",
+  "73d28359cd450c43": "Umbenennen…",
+  "ecb27e0039c14788": "Löschen",
+  "8e999a3e77c6d9cc": "Neue Datei",
+  "b746ff89419e03ef": "Neuer Ordner",
+  "653d8588931f10ec": "Dateiaktion fehlgeschlagen",
+  "52888bc9ebf64578": "Endgültig löschen?",
+  "181f43c329f8b0a7": "Der Server hat keinen Papierkorb, daher werden diese Elemente endgültig gelöscht. Dies kann nicht rückgängig gemacht werden.",
+  "73d4efe966e0ead0": ["Verschoben nach ", ["name"]],
+  "de2eef544f4f46d1": "Rückgängig",
+  "f050370d802379ea": ["Kopiert nach ", ["name"]],
+  "54cc409f4767ddae": [["name"], " löschen?"],
+  "7a9366a43a125510": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Element löschen?"],
+        "other": [["count"], " Elemente löschen?"]
+      }
+    ]
+  ],
+  "c9281c5310278f19": "Gelöschte Elemente können aus dem Papierkorb des Servers wiederhergestellt werden.",
+  "34f608b3d2119a80": "In den Papierkorb des Servers verschoben",
+  "f55b6ff564b7d437": ["Änderungen in ", ["name"], " verwerfen?"],
+  "4362d799889244e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Änderungen in ", ["count"], " Datei verwerfen?"],
+        "other": ["Änderungen in ", ["count"], " Dateien verwerfen?"]
+      }
+    ]
+  ],
+  "945fe18b39ee3ead": "Verfolgte Dateien werden auf ihren letzten Commit zurückgesetzt. Gestagte oder unverfolgte neue Dateien werden in den Papierkorb des Servers verschoben.",
+  "6ae6f38495c2a2e3": "Keine Änderungen zum Verwerfen",
+  "441ceede8ec971fe": "Änderungen verworfen"
 }

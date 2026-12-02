@@ -23858,5 +23858,58 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "a994d4e4accede16": "Usunięto",
+  "d1358a12d37ed061": "Zmieniono",
+  "5796d94c638231e7": "Zmieniono nazwę",
+  "65969e9e095c969e": "Otwórz plik",
+  "bc07d30416a69397": "Nieprawidłowa nazwa",
+  "26a950b130709204": ["Nowa nazwa dla ", ["name"]],
+  "5216fc94fd008e45": "Nowy plik…",
+  "cb436f3a8331e433": "Nowy folder…",
+  "c7cd550c62c262b2": "Wytnij",
+  "0a84a5b80719e644": "Kopiuj",
+  "57a7f305194880b5": "Wklej",
+  "11899bea4c1b6aed": "Duplikuj",
+  "73d28359cd450c43": "Zmień nazwę…",
+  "ecb27e0039c14788": "Usuń",
+  "8e999a3e77c6d9cc": "Nowy plik",
+  "b746ff89419e03ef": "Nowy folder",
+  "653d8588931f10ec": "Operacja na pliku nie powiodła się",
+  "52888bc9ebf64578": "Usunąć trwale?",
+  "181f43c329f8b0a7": "Serwer nie ma Kosza, więc te elementy zostaną trwale usunięte. Tej operacji nie można cofnąć.",
+  "73d4efe966e0ead0": ["Przeniesiono do ", ["name"]],
+  "de2eef544f4f46d1": "Cofnij",
+  "f050370d802379ea": ["Skopiowano do ", ["name"]],
+  "54cc409f4767ddae": ["Usunąć ", ["name"], "?"],
+  "7a9366a43a125510": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usunąć ", ["count"], " element?"],
+        "few": ["Usunąć ", ["count"], " elementy?"],
+        "many": ["Usunąć ", ["count"], " elementów?"],
+        "other": ["Usunąć ", ["count"], " elementu?"]
+      }
+    ]
+  ],
+  "c9281c5310278f19": "Usunięte elementy można przywrócić z Kosza na serwerze.",
+  "34f608b3d2119a80": "Przeniesiono do Kosza na serwerze",
+  "f55b6ff564b7d437": ["Odrzucić zmiany w ", ["name"], "?"],
+  "4362d799889244e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Odrzucić zmiany w ", ["count"], " pliku?"],
+        "few": ["Odrzucić zmiany w ", ["count"], " plikach?"],
+        "many": ["Odrzucić zmiany w ", ["count"], " plikach?"],
+        "other": ["Odrzucić zmiany w ", ["count"], " pliku?"]
+      }
+    ]
+  ],
+  "945fe18b39ee3ead": "Śledzone pliki wrócą do ostatniego commita. Nowe pliki w poczekalni lub nieśledzone trafią do Kosza na serwerze.",
+  "6ae6f38495c2a2e3": "Brak zmian do odrzucenia",
+  "441ceede8ec971fe": "Odrzucono zmiany"
 }

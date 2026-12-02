@@ -93,6 +93,7 @@ interface AnnotatableCodeViewProps {
   className?: string;
   renderCodeViewFooter?: () => ReactNode;
   unsafeCSSExtra?: string;
+  diffHeaderHeight?: number;
   renderHeaderMetadata?: (fileDiff: FileDiffMetadata) => ReactNode;
   renderHeaderFilenameSuffix: (fileDiff: FileDiffMetadata) => ReactNode;
   renderHeaderPrefix: (
@@ -125,6 +126,7 @@ export function AnnotatableCodeView({
   className,
   renderCodeViewFooter,
   unsafeCSSExtra,
+  diffHeaderHeight,
   renderHeaderMetadata,
   renderHeaderFilenameSuffix,
   renderHeaderPrefix,
@@ -281,6 +283,7 @@ export function AnnotatableCodeView({
       {...(onScroll ? { onScroll } : {})}
       {...(className ? { className } : {})}
       {...(unsafeCSSExtra ? { unsafeCSSExtra } : {})}
+      {...(diffHeaderHeight ? { diffHeaderHeight } : {})}
       {...(renderHeaderMetadata
         ? {
             renderHeaderMetadata: (item: CodeViewItem<DiffCommentAnnotationGroup>) =>

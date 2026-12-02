@@ -618,3 +618,102 @@ export class ProjectWriteFileError extends Schema.TaggedError<ProjectWriteFileEr
     } as any);
   }
 }
+
+const ProjectEntryPath = Schema.NonEmptyString.check(
+  Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH),
+);
+const ProjectEntryBatchInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  relativePaths: Schema.Array(ProjectEntryPath).check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(1000),
+  ),
+  permanent: Schema.optional(Schema.Boolean),
+});
+
+export const ProjectCreateEntryInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  relativePath: ProjectEntryPath,
+  kind: Schema.Literals(["file", "directory"]),
+});
+export type ProjectCreateEntryInput = typeof ProjectCreateEntryInput.Type;
+
+export const ProjectMoveEntryInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  relativePath: ProjectEntryPath,
+  newRelativePath: ProjectEntryPath,
+});
+export type ProjectMoveEntryInput = typeof ProjectMoveEntryInput.Type;
+
+export const ProjectCopyEntryInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  relativePath: ProjectEntryPath,
+  destinationDirectory: Schema.String.check(Schema.isMaxLength(PROJECT_FILE_PATH_MAX_LENGTH)),
+  onConflict: Schema.Literals(["fail", "rename"]),
+});
+export type ProjectCopyEntryInput = typeof ProjectCopyEntryInput.Type;
+
+export const ProjectFileActionResult = Schema.Struct({ relativePath: Schema.NonEmptyString });
+export type ProjectFileActionResult = typeof ProjectFileActionResult.Type;
+
+export const ProjectTrashEntriesInput = ProjectEntryBatchInput;
+export type ProjectTrashEntriesInput = typeof ProjectTrashEntriesInput.Type;
+export const ProjectTrashEntriesResult = Schema.Struct({ permanent: Schema.Boolean });
+export type ProjectTrashEntriesResult = typeof ProjectTrashEntriesResult.Type;
+
+export const ProjectDiscardChangesInput = ProjectEntryBatchInput;
+export type ProjectDiscardChangesInput = typeof ProjectDiscardChangesInput.Type;
+export const ProjectDiscardChangesResult = Schema.Struct({
+  restored: NonNegativeInt,
+  removed: NonNegativeInt,
+});
+export type ProjectDiscardChangesResult = typeof ProjectDiscardChangesResult.Type;
+
+export const ProjectFileActionFailure = Schema.Literals([
+  "target_exists",
+  "not_found",
+  "outside_root",
+  "invalid_path",
+  "into_itself",
+  "trash_unavailable",
+  "not_a_repository",
+  "operation_failed",
+]);
+export type ProjectFileActionFailure = typeof ProjectFileActionFailure.Type;
+
+const PROJECT_FILE_ACTION_MESSAGE: Record<ProjectFileActionFailure, (path: string) => string> = {
+  target_exists: (p) => `'${p}' already exists.`,
+  not_found: (p) => `'${p}' no longer exists.`,
+  outside_root: (p) => `'${p}' is outside the project.`,
+  invalid_path: (p) => `'${p}' is not a valid name.`,
+  into_itself: (p) => `Cannot put '${p}' inside itself.`,
+  trash_unavailable: () => "No Trash is available on this host to move files to.",
+  not_a_repository: (p) => `'${p}' is not in a Git repository.`,
+  operation_failed: (p) => `The file action on '${p}' failed.`,
+};
+
+export class ProjectFileActionError extends Schema.TaggedError<ProjectFileActionError>()(
+  "ProjectFileActionError",
+  {
+    cwd: TrimmedNonEmptyString,
+    relativePath: Schema.optional(Schema.String),
+    failure: ProjectFileActionFailure,
+    message: TrimmedNonEmptyString,
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  // @effect-diagnostics-next-line overriddenSchemaConstructor:off -- derives default message from structured fields.
+  constructor(props: {
+    readonly cwd: string;
+    readonly relativePath?: string | undefined;
+    readonly failure: ProjectFileActionFailure;
+    readonly cause?: unknown;
+  }) {
+    super({
+      ...props,
+      message:
+        decodedProjectErrorMessage(props) ??
+        PROJECT_FILE_ACTION_MESSAGE[props.failure](props.relativePath ?? props.cwd),
+    } as any);
+  }
+}

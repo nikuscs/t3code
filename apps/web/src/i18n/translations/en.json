@@ -21960,5 +21960,54 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "a994d4e4accede16": "Deleted",
+  "d1358a12d37ed061": "Modified",
+  "5796d94c638231e7": "Renamed",
+  "65969e9e095c969e": "Open file",
+  "bc07d30416a69397": "Invalid name",
+  "26a950b130709204": ["New name for ", ["name"]],
+  "5216fc94fd008e45": "New File…",
+  "cb436f3a8331e433": "New Folder…",
+  "c7cd550c62c262b2": "Cut",
+  "0a84a5b80719e644": "Copy",
+  "57a7f305194880b5": "Paste",
+  "11899bea4c1b6aed": "Duplicate",
+  "73d28359cd450c43": "Rename…",
+  "ecb27e0039c14788": "Delete",
+  "8e999a3e77c6d9cc": "New file",
+  "b746ff89419e03ef": "New folder",
+  "653d8588931f10ec": "File action failed",
+  "52888bc9ebf64578": "Delete permanently?",
+  "181f43c329f8b0a7": "The server has no Trash, so these items will be deleted permanently. This can't be undone.",
+  "73d4efe966e0ead0": ["Moved to ", ["name"]],
+  "de2eef544f4f46d1": "Undo",
+  "f050370d802379ea": ["Copied to ", ["name"]],
+  "54cc409f4767ddae": ["Delete ", ["name"], "?"],
+  "7a9366a43a125510": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Delete ", ["count"], " item?"],
+        "other": ["Delete ", ["count"], " items?"]
+      }
+    ]
+  ],
+  "c9281c5310278f19": "You can restore deleted items from the server's Trash.",
+  "34f608b3d2119a80": "Moved to the server's Trash",
+  "f55b6ff564b7d437": ["Discard changes in ", ["name"], "?"],
+  "4362d799889244e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Discard changes in ", ["count"], " file?"],
+        "other": ["Discard changes in ", ["count"], " files?"]
+      }
+    ]
+  ],
+  "945fe18b39ee3ead": "Tracked files go back to their last commit. Staged or untracked new files move to the server's Trash.",
+  "6ae6f38495c2a2e3": "No changes to discard",
+  "441ceede8ec971fe": "Discarded changes"
 }

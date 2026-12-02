@@ -84,6 +84,8 @@ import {
   type OrchestrationV2ThreadStreamItem,
   type ApplicationStoredEvent,
   type ProjectEntriesFailure,
+  ProjectFileActionError,
+  type ProjectFileActionFailure,
   type ProjectFileFailure,
   type ProjectFileOperation,
   type ProjectMutation,
@@ -749,6 +751,33 @@ function projectFileFailureContext(
       return { failure: "binary_file", resolvedPath: error.resolvedPath };
     default:
       return unexpectedCompatibilityError(error);
+  }
+}
+
+function toProjectFileActionFailure(
+  error: WorkspaceFileSystem.WorkspaceFileActionError,
+): ProjectFileActionFailure {
+  switch (error._tag) {
+    case "WorkspaceEntryError":
+      return error.reason;
+    case "WorkspaceTrashError":
+      return error.reason === "unavailable" ? "trash_unavailable" : "operation_failed";
+    case "WorkspacePathOutsideRootError":
+    case "WorkspaceFilePathEscapeError":
+    case "UnknownWorkspaceError":
+      return "outside_root";
+    case "GitNotARepositoryError":
+      return "not_a_repository";
+    case "WorkspaceFileSystemOperationError": {
+      const code = (error.cause as NodeJS.ErrnoException | undefined)?.code;
+      return code === "ENOENT"
+        ? "not_found"
+        : code === "EEXIST" || code === "ENOTEMPTY"
+          ? "target_exists"
+          : "operation_failed";
+    }
+    case "GitCommandError":
+      return "operation_failed";
   }
 }
 
@@ -2037,6 +2066,26 @@ export const layerWsRpc = (
           .refreshStatus(cwd)
           .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid);
 
+      const fileAction =
+        <I extends { readonly cwd: string }, A>(
+          run: (input: I) => Effect.Effect<A, WorkspaceFileSystem.WorkspaceFileActionError>,
+        ) =>
+        (input: I) =>
+          run(input).pipe(
+            Effect.tap(() => refreshGitStatus(input.cwd)),
+            Effect.mapError(
+              (cause) =>
+                new ProjectFileActionError({
+                  cwd: input.cwd,
+                  failure: toProjectFileActionFailure(cause),
+                  ...("relativePath" in cause && cause.relativePath !== undefined
+                    ? { relativePath: cause.relativePath }
+                    : {}),
+                  cause,
+                }),
+            ),
+          );
+
       const getOrchestrationV2ArchivedShellSnapshot = Effect.gen(function* () {
         const { threads, projects, snapshotSequence } = yield* loadShellSnapshotParts({
           sql,
@@ -3314,6 +3363,11 @@ export const layerWsRpc = (
                 }),
             ),
           ),
+        [WS_METHODS.projectsCreateEntry]: fileAction(workspaceFileSystem.createEntry),
+        [WS_METHODS.projectsMoveEntry]: fileAction(workspaceFileSystem.moveEntry),
+        [WS_METHODS.projectsCopyEntry]: fileAction(workspaceFileSystem.copyEntry),
+        [WS_METHODS.projectsTrashEntries]: fileAction(workspaceFileSystem.trashEntries),
+        [WS_METHODS.projectsDiscardChanges]: fileAction(workspaceFileSystem.discardChanges),
         [WS_METHODS.projectsMutate]: (mutation) =>
           startup.enqueueCommand(mutateProject(mutation)).pipe(
             Effect.mapError(

@@ -22264,5 +22264,54 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "a994d4e4accede16": "Excluído",
+  "d1358a12d37ed061": "Modificado",
+  "5796d94c638231e7": "Renomeado",
+  "65969e9e095c969e": "Abrir arquivo",
+  "bc07d30416a69397": "Nome inválido",
+  "26a950b130709204": ["Novo nome para ", ["name"]],
+  "5216fc94fd008e45": "Novo arquivo…",
+  "cb436f3a8331e433": "Nova pasta…",
+  "c7cd550c62c262b2": "Recortar",
+  "0a84a5b80719e644": "Copiar",
+  "57a7f305194880b5": "Colar",
+  "11899bea4c1b6aed": "Duplicar",
+  "73d28359cd450c43": "Renomear…",
+  "ecb27e0039c14788": "Excluir",
+  "8e999a3e77c6d9cc": "Novo arquivo",
+  "b746ff89419e03ef": "Nova pasta",
+  "653d8588931f10ec": "Falha na ação de arquivo",
+  "52888bc9ebf64578": "Excluir permanentemente?",
+  "181f43c329f8b0a7": "O servidor não tem Lixeira, portanto esses itens serão excluídos permanentemente. Isso não pode ser desfeito.",
+  "73d4efe966e0ead0": ["Movido para ", ["name"]],
+  "de2eef544f4f46d1": "Desfazer",
+  "f050370d802379ea": ["Copiado para ", ["name"]],
+  "54cc409f4767ddae": ["Excluir ", ["name"], "?"],
+  "7a9366a43a125510": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Excluir ", ["count"], " item?"],
+        "other": ["Excluir ", ["count"], " itens?"]
+      }
+    ]
+  ],
+  "c9281c5310278f19": "Você pode restaurar itens excluídos da Lixeira do servidor.",
+  "34f608b3d2119a80": "Movido para a Lixeira do servidor",
+  "f55b6ff564b7d437": ["Descartar alterações em ", ["name"], "?"],
+  "4362d799889244e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Descartar alterações em ", ["count"], " arquivo?"],
+        "other": ["Descartar alterações em ", ["count"], " arquivos?"]
+      }
+    ]
+  ],
+  "945fe18b39ee3ead": "Arquivos rastreados voltam ao último commit. Arquivos novos em stage ou não rastreados vão para a Lixeira do servidor.",
+  "6ae6f38495c2a2e3": "Nenhuma alteração para descartar",
+  "441ceede8ec971fe": "Alterações descartadas"
 }

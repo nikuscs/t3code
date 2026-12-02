@@ -22114,5 +22114,54 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "a994d4e4accede16": "Borttagen",
+  "d1358a12d37ed061": "Ändrad",
+  "5796d94c638231e7": "Omdöpt",
+  "65969e9e095c969e": "Öppna fil",
+  "bc07d30416a69397": "Ogiltigt namn",
+  "26a950b130709204": ["Nytt namn för ", ["name"]],
+  "5216fc94fd008e45": "Ny fil…",
+  "cb436f3a8331e433": "Ny mapp…",
+  "c7cd550c62c262b2": "Klipp ut",
+  "0a84a5b80719e644": "Kopiera",
+  "57a7f305194880b5": "Klistra in",
+  "11899bea4c1b6aed": "Duplicera",
+  "73d28359cd450c43": "Byt namn…",
+  "ecb27e0039c14788": "Ta bort",
+  "8e999a3e77c6d9cc": "Ny fil",
+  "b746ff89419e03ef": "Ny mapp",
+  "653d8588931f10ec": "Filåtgärden misslyckades",
+  "52888bc9ebf64578": "Ta bort permanent?",
+  "181f43c329f8b0a7": "Servern har ingen papperskorg, så dessa objekt tas bort permanent. Detta går inte att ångra.",
+  "73d4efe966e0ead0": ["Flyttades till ", ["name"]],
+  "de2eef544f4f46d1": "Ångra",
+  "f050370d802379ea": ["Kopierades till ", ["name"]],
+  "54cc409f4767ddae": ["Ta bort ", ["name"], "?"],
+  "7a9366a43a125510": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Ta bort ", ["count"], " objekt?"],
+        "other": ["Ta bort ", ["count"], " objekt?"]
+      }
+    ]
+  ],
+  "c9281c5310278f19": "Du kan återställa borttagna objekt från serverns papperskorg.",
+  "34f608b3d2119a80": "Flyttades till serverns papperskorg",
+  "f55b6ff564b7d437": ["Kasta ändringar i ", ["name"], "?"],
+  "4362d799889244e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Kasta ändringar i ", ["count"], " fil?"],
+        "other": ["Kasta ändringar i ", ["count"], " filer?"]
+      }
+    ]
+  ],
+  "945fe18b39ee3ead": "Spårade filer återgår till sin senaste commit. Köade eller ospårade nya filer flyttas till serverns papperskorg.",
+  "6ae6f38495c2a2e3": "Inga ändringar att kasta",
+  "441ceede8ec971fe": "Ändringar kastades"
 }

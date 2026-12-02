@@ -22250,5 +22250,54 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "a994d4e4accede16": "Eliminado",
+  "d1358a12d37ed061": "Modificado",
+  "5796d94c638231e7": "Renombrado",
+  "65969e9e095c969e": "Abrir archivo",
+  "bc07d30416a69397": "Nombre no válido",
+  "26a950b130709204": ["Nuevo nombre para ", ["name"]],
+  "5216fc94fd008e45": "Nuevo archivo…",
+  "cb436f3a8331e433": "Nueva carpeta…",
+  "c7cd550c62c262b2": "Cortar",
+  "0a84a5b80719e644": "Copiar",
+  "57a7f305194880b5": "Pegar",
+  "11899bea4c1b6aed": "Duplicar",
+  "73d28359cd450c43": "Renombrar…",
+  "ecb27e0039c14788": "Eliminar",
+  "8e999a3e77c6d9cc": "Nuevo archivo",
+  "b746ff89419e03ef": "Nueva carpeta",
+  "653d8588931f10ec": "Error en la acción de archivo",
+  "52888bc9ebf64578": "¿Eliminar permanentemente?",
+  "181f43c329f8b0a7": "El servidor no tiene papelera, por lo que estos elementos se eliminarán permanentemente. Esta acción no se puede deshacer.",
+  "73d4efe966e0ead0": ["Movido a ", ["name"]],
+  "de2eef544f4f46d1": "Deshacer",
+  "f050370d802379ea": ["Copiado en ", ["name"]],
+  "54cc409f4767ddae": ["¿Eliminar ", ["name"], "?"],
+  "7a9366a43a125510": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["¿Eliminar ", ["count"], " elemento?"],
+        "other": ["¿Eliminar ", ["count"], " elementos?"]
+      }
+    ]
+  ],
+  "c9281c5310278f19": "Puedes restaurar los elementos eliminados desde la papelera del servidor.",
+  "34f608b3d2119a80": "Movido a la papelera del servidor",
+  "f55b6ff564b7d437": ["¿Descartar cambios en ", ["name"], "?"],
+  "4362d799889244e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["¿Descartar cambios en ", ["count"], " archivo?"],
+        "other": ["¿Descartar cambios en ", ["count"], " archivos?"]
+      }
+    ]
+  ],
+  "945fe18b39ee3ead": "Los archivos con seguimiento volverán a su último commit. Los archivos nuevos preparados o sin seguimiento se moverán a la papelera del servidor.",
+  "6ae6f38495c2a2e3": "No hay cambios para descartar",
+  "441ceede8ec971fe": "Cambios descartados"
 }

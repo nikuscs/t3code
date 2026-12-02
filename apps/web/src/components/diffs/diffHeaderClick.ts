@@ -4,10 +4,8 @@ export function getDiffHeaderClickAction(event: MouseEvent) {
   for (const node of path) {
     if (node instanceof HTMLButtonElement || node instanceof HTMLAnchorElement) return null;
   }
-  const title = path.find(
-    (node): node is HTMLElement => node instanceof HTMLElement && node.hasAttribute("data-title"),
-  );
-  if (title?.textContent) return { type: "open" as const, filePath: title.textContent };
+  const filePath = getDiffHeaderFilePath(path);
+  if (filePath) return { type: "open" as const, filePath };
 
   const header = path.find(
     (node): node is HTMLElement =>
@@ -23,4 +21,15 @@ export function getDiffHeaderFileKey(header: HTMLElement) {
   return root instanceof ShadowRoot
     ? (root.host.querySelector("[data-diff-file-key]")?.getAttribute("data-diff-file-key") ?? null)
     : null;
+}
+
+export function getDiffHeaderFilePath(path: ReadonlyArray<EventTarget>) {
+  for (const node of path) {
+    if (!(node instanceof HTMLElement)) continue;
+    const filePath =
+      node.getAttribute("data-diff-file-path") ??
+      (node.hasAttribute("data-title") ? node.textContent : null);
+    if (filePath) return filePath;
+  }
+  return null;
 }

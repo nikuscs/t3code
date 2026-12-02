@@ -22359,5 +22359,54 @@
         "v": "v"
       }
     }
-  ]
+  ],
+  "a994d4e4accede16": "Supprimé",
+  "d1358a12d37ed061": "Modifié",
+  "5796d94c638231e7": "Renommé",
+  "65969e9e095c969e": "Ouvrir le fichier",
+  "bc07d30416a69397": "Nom invalide",
+  "26a950b130709204": ["Nouveau nom pour ", ["name"]],
+  "5216fc94fd008e45": "Nouveau fichier…",
+  "cb436f3a8331e433": "Nouveau dossier…",
+  "c7cd550c62c262b2": "Couper",
+  "0a84a5b80719e644": "Copier",
+  "57a7f305194880b5": "Coller",
+  "11899bea4c1b6aed": "Dupliquer",
+  "73d28359cd450c43": "Renommer…",
+  "ecb27e0039c14788": "Supprimer",
+  "8e999a3e77c6d9cc": "Nouveau fichier",
+  "b746ff89419e03ef": "Nouveau dossier",
+  "653d8588931f10ec": "Échec de l’action sur le fichier",
+  "52888bc9ebf64578": "Supprimer définitivement ?",
+  "181f43c329f8b0a7": "Le serveur ne dispose pas de corbeille ; ces éléments seront supprimés définitivement. Cette action est irréversible.",
+  "73d4efe966e0ead0": ["Déplacé vers ", ["name"]],
+  "de2eef544f4f46d1": "Annuler",
+  "f050370d802379ea": ["Copié vers ", ["name"]],
+  "54cc409f4767ddae": ["Supprimer ", ["name"], " ?"],
+  "7a9366a43a125510": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Supprimer ", ["count"], " élément ?"],
+        "other": ["Supprimer ", ["count"], " éléments ?"]
+      }
+    ]
+  ],
+  "c9281c5310278f19": "Vous pouvez restaurer les éléments supprimés depuis la corbeille du serveur.",
+  "34f608b3d2119a80": "Déplacé dans la corbeille du serveur",
+  "f55b6ff564b7d437": ["Annuler les modifications dans ", ["name"], " ?"],
+  "4362d799889244e6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Annuler les modifications dans ", ["count"], " fichier ?"],
+        "other": ["Annuler les modifications dans ", ["count"], " fichiers ?"]
+      }
+    ]
+  ],
+  "945fe18b39ee3ead": "Les fichiers suivis reviennent à leur dernier commit. Les nouveaux fichiers indexés ou non suivis sont déplacés dans la corbeille du serveur.",
+  "6ae6f38495c2a2e3": "Aucune modification à annuler",
+  "441ceede8ec971fe": "Modifications annulées"
 }

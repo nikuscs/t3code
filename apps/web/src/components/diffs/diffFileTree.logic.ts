@@ -6,12 +6,14 @@ import type {
   GitStatus,
 } from "@pierre/trees";
 
-import { resolveFileDiffPath } from "~/lib/diffRendering";
+import { getDiffLineStat, resolveFileDiffPath } from "~/lib/diffRendering";
 import { basenameOfPath, resolvePierreIconForEntry, T3_PIERRE_ICONS } from "~/pierre-icons";
 
 export interface DiffFileTreeEntry {
   readonly path: string;
   readonly status: GitStatus;
+  readonly additions?: number;
+  readonly deletions?: number;
 }
 
 function toGitStatus(file: FileDiffMetadata): GitStatus {
@@ -30,15 +32,22 @@ function toGitStatus(file: FileDiffMetadata): GitStatus {
 
 export function diffFileTreeEntries(
   files: ReadonlyArray<FileDiffMetadata>,
+  listedCounts?: ReadonlyMap<string, { additions: number; deletions: number }>,
 ): ReadonlyArray<DiffFileTreeEntry> {
-  const statusByPath = new Map<string, GitStatus>();
+  const byPath = new Map<string, { status: GitStatus; additions: number; deletions: number }>();
   for (const file of files) {
     const path = resolveFileDiffPath(file);
     const status = toGitStatus(file);
-    const previous = statusByPath.get(path);
-    statusByPath.set(path, previous === undefined || previous === status ? status : "modified");
+    const listed = listedCounts?.get(path);
+    const prev = byPath.get(path);
+    const stat = listed ? null : getDiffLineStat([file]);
+    byPath.set(path, {
+      status: prev === undefined || prev.status === status ? status : "modified",
+      additions: listed ? listed.additions : (prev?.additions ?? 0) + stat!.additions,
+      deletions: listed ? listed.deletions : (prev?.deletions ?? 0) + stat!.deletions,
+    });
   }
-  return [...statusByPath].map(([path, status]) => ({ path, status }));
+  return [...byPath].map(([path, entry]) => ({ path, ...entry }));
 }
 
 // Pierre cannot store a file and a directory at the same path. Give only those

@@ -1,4 +1,5 @@
 import { EnvironmentId, type ProjectEntry } from "@t3tools/contracts";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
 
@@ -51,6 +52,17 @@ vi.mock("~/fileContextMenu", () => ({
 const downloadFile = vi.fn();
 vi.mock("./useFileDownload", () => ({ useFileDownload: () => downloadFile }));
 vi.mock("~/hooks/useWorkspaceMutationRefresh", () => ({ useWorkspaceMutationRefresh: () => {} }));
+const canWriteAtom = Atom.make(true);
+vi.mock("~/state/projects", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/projects")>();
+  return {
+    ...actual,
+    projectEnvironment: {
+      ...actual.projectEnvironment,
+      createEntry: { ...actual.projectEnvironment.createEntry, permissionAtom: () => canWriteAtom },
+    },
+  };
+});
 
 function findTreeRow(path: string): HTMLElement | null {
   for (const host of document.querySelectorAll("*")) {
@@ -98,6 +110,29 @@ function withDirectoryListing(listing: readonly ProjectEntry[]): Disposable {
 }
 
 describe("FileBrowserPanel", () => {
+  it("shows a closed folder glyph on compact rows", async () => {
+    await using _screen = await render(
+      <FileBrowserPanel
+        environmentId={EnvironmentId.make("env-files")}
+        cwd="/repo"
+        projectName="repo"
+        selectedPath={null}
+        selectedPathRevealId={0}
+        onOpenFile={() => {}}
+        workspaceMutationId={null}
+      />,
+    );
+    await vi.waitFor(() => expect(findTreeRow("src/")).not.toBeNull());
+    const folderIcon = findTreeRow("src/")!.querySelector('[data-item-section="icon"]')!;
+    const fileIcon = findTreeRow("README.md")!.querySelector('[data-item-section="icon"]')!;
+    expect(findTreeRow("src/")!.getBoundingClientRect().height).toBe(22);
+    expect(findTreeRow("src/")!.getAttribute("aria-expanded")).toBe("false");
+    expect(getComputedStyle(folderIcon, "::after").getPropertyValue("mask-image")).toContain(
+      "data:image/svg+xml",
+    );
+    expect(getComputedStyle(fileIcon, "::after").content).toBe("none");
+  });
+
   it("copies with the pointer and returns to the row after keyboard dismissal", async () => {
     await using _screen = await render(
       <FileBrowserPanel
@@ -126,7 +161,8 @@ describe("FileBrowserPanel", () => {
     }
 
     await openRowMenu("src/");
-    const copyPath = page.getByRole("menuitem", { name: "Copy path", exact: true });
+    // The accessible name ends with the shortcut hint.
+    const copyPath = page.getByRole("menuitem", { name: /^Copy path,/ });
     const download = page.getByRole("menuitem", { name: "Download", exact: true });
     await expect.element(copyPath).toBeVisible();
     expect(download.query()).toBeNull();
@@ -149,9 +185,52 @@ describe("FileBrowserPanel", () => {
     await userEvent.keyboard("{Tab}");
     row.focus();
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
-    await expect.element(download).toHaveFocus();
+    await expect.element(page.getByRole("menuitem", { name: "New File…" })).toHaveFocus();
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect((row.getRootNode() as ShadowRoot).activeElement).toBe(row));
+  });
+
+  it("groups file actions, renames inline with F2 and enables Paste after a copy", async () => {
+    await using _screen = await render(
+      <FileBrowserPanel
+        environmentId={EnvironmentId.make("env-files")}
+        cwd="/repo"
+        projectName="repo"
+        selectedPath={null}
+        selectedPathRevealId={0}
+        onOpenFile={() => {}}
+        workspaceMutationId={null}
+      />,
+    );
+    using _menu = { [Symbol.dispose]: () => dismissContextMenu() };
+    await vi.waitFor(() => expect(findTreeRow("README.md")).not.toBeNull());
+    const openMenu = () =>
+      findTreeRow("README.md")!.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          button: 2,
+        }),
+      );
+    const paste = page.getByRole("menuitem", { name: /^Paste,/ });
+
+    openMenu();
+    await expect.element(paste).toBeDisabled();
+    await expect.element(page.getByRole("menuitem", { name: /^Rename…,/ })).toBeVisible();
+    await userEvent.click(page.getByRole("menuitem", { name: /^Copy,/ }));
+
+    openMenu();
+    await expect.element(paste).toBeEnabled();
+    await userEvent.keyboard("{Escape}");
+
+    const row = findTreeRow("README.md")!;
+    row.focus();
+    await userEvent.keyboard("{F2}");
+    const field = page.getByRole("textbox", { name: "New name for README.md" });
+    await expect.element(field).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(field).not.toBeInTheDocument();
   });
 
   it("offers Open preview for markdown files and opens them rendered", async () => {

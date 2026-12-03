@@ -8380,6 +8380,105 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       ),
     );
 
+  const discardChanges: GitVcsDriver.GitVcsDriver["Service"]["discardChanges"] = Effect.fn(
+    "GitVcsDriver.discardChanges",
+  )(function* (input) {
+    const repo = yield* execute({
+      operation: "GitVcsDriver.discardChanges.prefix",
+      cwd: input.cwd,
+      args: ["rev-parse", "--show-prefix"],
+      allowNonZeroExit: true,
+    });
+    if (repo.exitCode !== 0) {
+      return yield* new GitVcsDriver.GitNotARepositoryError({ cwd: input.cwd });
+    }
+    const prefix = repo.stdout.replace(/\r?\n$/, "");
+    const pathspec = (topPath: string) => `:(top,literal)${topPath}`;
+    const status = yield* execute({
+      operation: "GitVcsDriver.discardChanges.status",
+      cwd: input.cwd,
+      args: [
+        "status",
+        "--porcelain=2",
+        "-z",
+        "--untracked-files=all",
+        "--no-renames",
+        "--",
+        ...input.relativePaths.map((p) => pathspec(`${prefix}${p}`)),
+      ],
+    });
+    const indexed: string[] = [];
+    const stagedNew: string[] = [];
+    const untracked: string[] = [];
+    for (const record of status.stdout.split("\0")) {
+      const filePath = record ? parsePorcelainPath(record) : null;
+      if (filePath === null) continue;
+      if (record.startsWith("? ")) untracked.push(filePath);
+      else if (record.startsWith("1 ") || record.startsWith("u ")) {
+        indexed.push(filePath);
+        if (record.startsWith("1 A")) stagedNew.push(filePath);
+      }
+    }
+    if (indexed.length === 0 && untracked.length === 0) return { restored: 0, removed: 0 };
+
+    const hasHead =
+      indexed.length > 0 &&
+      (yield* execute({
+        operation: "GitVcsDriver.discardChanges.head",
+        cwd: input.cwd,
+        args: ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+        allowNonZeroExit: true,
+      })).exitCode === 0;
+    const removedTop = [...new Set([...(hasHead ? stagedNew : indexed), ...untracked])];
+    const removable = yield* Effect.filter(
+      removedTop.map((p) => path.join(input.cwd, ...p.slice(prefix.length).split("/"))),
+      (p) =>
+        fileSystem.lstat(p).pipe(
+          Effect.as(true),
+          Effect.orElseSucceed(() => false),
+        ),
+    );
+
+    // Move staged-new and untracked files out before git restore deletes staged additions from disk.
+    if (removable.length > 0) yield* input.removePaths(removable);
+
+    if (indexed.length > 0) {
+      yield* execute({
+        operation: `GitVcsDriver.discardChanges.${hasHead ? "restore" : "unstage"}`,
+        cwd: input.cwd,
+        args: [
+          ...(hasHead
+            ? ["restore", "--source=HEAD", "--staged", "--worktree"]
+            : ["rm", "--cached", "--force", "--quiet"]),
+          "--pathspec-from-file=-",
+          "--pathspec-file-nul",
+        ],
+        stdin: indexed.map(pathspec).join("\0"),
+      });
+    }
+
+    if (removable.length > 0) {
+      const selected = input.relativePaths.map((p) => path.join(input.cwd, ...p.split("/")));
+      const inSelection = (dir: string) =>
+        selected.some((sel) => {
+          const rel = path.relative(sel, dir);
+          return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+        });
+      for (const dir of [...new Set(removable.map((p) => path.dirname(p)))].toSorted(
+        (a, b) => b.length - a.length,
+      )) {
+        for (let cur = dir; inSelection(cur); cur = path.dirname(cur)) {
+          if (!(yield* removeEmptyDirectory(cur).pipe(Effect.orElseSucceed(() => false)))) break;
+        }
+      }
+    }
+
+    return {
+      restored: hasHead ? indexed.length - stagedNew.length : 0,
+      removed: (hasHead ? stagedNew.length : indexed.length) + untracked.length,
+    };
+  });
+
   // Forwarders retain the underlying Git operation spans.
   return GitVcsDriver.GitVcsDriver.of({
     execute,
@@ -8494,5 +8593,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     }),
     listLocalBranchNames,
     listWorktreePaths,
+    discardChanges,
   });
 });

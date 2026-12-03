@@ -3,8 +3,19 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { buildDiffFileTreeUpdates, diffFileTreeEntries } from "./diffFileTree.logic";
 
-function file(type: FileDiffMetadata["type"], name: string, prevName = name): FileDiffMetadata {
-  return { type, name, prevName } as FileDiffMetadata;
+function file(
+  type: FileDiffMetadata["type"],
+  name: string,
+  prevName = name,
+  additionLines = 0,
+  deletionLines = 0,
+): FileDiffMetadata {
+  return {
+    type,
+    name,
+    prevName,
+    hunks: [{ additionLines, deletionLines }],
+  } as unknown as FileDiffMetadata;
 }
 
 describe("diffFileTreeEntries", () => {
@@ -17,9 +28,21 @@ describe("diffFileTreeEntries", () => {
         file("new", "docs/new.md"),
       ]),
     ).toEqual([
-      { path: "CLAUDE.md", status: "modified" },
-      { path: "AGENTS.md", status: "modified" },
-      { path: "docs/new.md", status: "added" },
+      { path: "CLAUDE.md", status: "modified", additions: 0, deletions: 0 },
+      { path: "AGENTS.md", status: "modified", additions: 0, deletions: 0 },
+      { path: "docs/new.md", status: "added", additions: 0, deletions: 0 },
+    ]);
+  });
+
+  it("counts lines from hunks unless the listing already knows them", () => {
+    expect(
+      diffFileTreeEntries(
+        [file("change", "a.ts", "a.ts", 3, 1), file("new", "b.ts")],
+        new Map([["b.ts", { additions: 9, deletions: 0 }]]),
+      ),
+    ).toEqual([
+      { path: "a.ts", status: "modified", additions: 3, deletions: 1 },
+      { path: "b.ts", status: "added", additions: 9, deletions: 0 },
     ]);
   });
 });

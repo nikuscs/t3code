@@ -128,6 +128,43 @@ export function createProjectEnvironmentAtoms<R, E>(
     key: ({ environmentId, input }: { environmentId: string; input: { projectId: string } }) =>
       JSON.stringify([environmentId, input.projectId]),
   };
+  const fileAction = <
+    TTag extends
+      | typeof WS_METHODS.projectsCreateEntry
+      | typeof WS_METHODS.projectsMoveEntry
+      | typeof WS_METHODS.projectsCopyEntry
+      | typeof WS_METHODS.projectsTrashEntries
+      | typeof WS_METHODS.projectsDiscardChanges,
+  >(
+    name: string,
+    tag: TTag,
+    paths: (
+      input: EnvironmentRpcInput<TTag>,
+      result: EnvironmentRpcSuccess<TTag>,
+    ) => ReadonlyArray<string>,
+  ) => {
+    const touched = (input: EnvironmentRpcInput<TTag>, result: EnvironmentRpcSuccess<TTag>) => [
+      ...new Set(paths(input, result).map((p) => resolveWorkspaceFilePath(p, input.cwd))),
+    ];
+    return createEnvironmentRpcCommand(runtime, {
+      label: `environment-data:projects:${name}`,
+      tag,
+      scheduler: fileScheduler,
+      concurrency: {
+        mode: "serial",
+        key: ({ environmentId, input }) => JSON.stringify([environmentId, input.cwd]),
+      },
+      execute: (input) =>
+        requestGuarded(tag, input).pipe(
+          Effect.tap((result) => Effect.forEach(touched(input, result), fileMetadata.invalidate)),
+        ),
+      onSuccess: ({ environmentId, input }, registry, result) =>
+        Effect.sync(() => {
+          for (const p of touched(input, result))
+            fileMetadata.refreshPath(environmentId, p, registry);
+        }),
+    });
+  };
   return {
     fileMetadata: fileMetadata.metadata,
     fileMetadataThread: fileMetadata.retainThread,
@@ -240,6 +277,24 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: { mode: "serial", key: ({ environmentId }) => environmentId },
     }),
+    createEntry: fileAction("create-entry", WS_METHODS.projectsCreateEntry, (_, r) => [
+      r.relativePath,
+    ]),
+    moveEntry: fileAction("move-entry", WS_METHODS.projectsMoveEntry, (i, r) => [
+      i.relativePath,
+      r.relativePath,
+    ]),
+    copyEntry: fileAction("copy-entry", WS_METHODS.projectsCopyEntry, (_, r) => [r.relativePath]),
+    trashEntries: fileAction(
+      "trash-entries",
+      WS_METHODS.projectsTrashEntries,
+      (i) => i.relativePaths,
+    ),
+    discardChanges: fileAction(
+      "discard-changes",
+      WS_METHODS.projectsDiscardChanges,
+      (i) => i.relativePaths,
+    ),
     writeFile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:projects:write-file",
       tag: WS_METHODS.projectsWriteFile,

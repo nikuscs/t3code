@@ -1,4 +1,5 @@
 import type { ContextMenuSource } from "@t3tools/contracts";
+import { useRef } from "react";
 
 // Menus opened by openContextMenuFromKeyboard; a script-made event cannot keep button -1.
 const keyboardContextMenus = new WeakSet<Event>();
@@ -35,4 +36,40 @@ export function openContextMenuFromKeyboard(
   });
   keyboardContextMenus.add(menu);
   event.currentTarget.dispatchEvent(menu);
+}
+
+/** Captures a composed right-click position for shadow-DOM trees whose row rects are unreliable. */
+export function useContextMenuPointer() {
+  const ref = useRef<{
+    readonly x: number;
+    readonly y: number;
+    readonly at: number;
+    readonly source: ContextMenuSource;
+  } | null>(null);
+  return {
+    capture(
+      event: Pick<
+        MouseEvent,
+        "type" | "button" | "detail" | "clientX" | "clientY" | "timeStamp"
+      > & {
+        readonly nativeEvent?: Event;
+      },
+    ) {
+      ref.current = {
+        x: event.clientX,
+        y: event.clientY,
+        at: event.timeStamp,
+        source: contextMenuSourceOf(event),
+      };
+    },
+    resolve(fallback: { readonly x: number; readonly y: number }) {
+      const pointer = ref.current;
+      const pointerIsFresh = pointer !== null && performance.now() - pointer.at < 1000;
+      return {
+        pointerIsFresh,
+        position: pointerIsFresh ? { x: pointer.x, y: pointer.y } : fallback,
+        source: pointerIsFresh ? pointer.source : undefined,
+      };
+    },
+  };
 }

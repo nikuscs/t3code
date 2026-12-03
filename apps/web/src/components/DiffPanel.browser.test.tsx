@@ -112,7 +112,9 @@ vi.mock("~/editorPreferences", () => ({
     return { _tag: "Success" };
   },
 }));
-vi.mock("~/fileContextMenu", () => ({ useFileContextMenuHandler: () => () => {} }));
+vi.mock("~/components/diffs/useDiffEntryContextMenu", () => ({
+  useDiffEntryContextMenu: () => ({ show: () => {} }),
+}));
 vi.mock("~/browser/useOpenLink", () => ({ useOpenLink: () => async () => {} }));
 vi.mock("./diffs/DiffCommentAnnotation", () => ({ DiffCommentAnnotation: () => null }));
 vi.mock(import("~/assets/assetUrls"), async (original) => ({
@@ -151,6 +153,19 @@ import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelSto
 
 const cwd = "/project-worktree";
 const errorMessage = "Could not find a common commit between 'origin/orphan' and HEAD.";
+
+const queryFileRow = (path: string) =>
+  document.querySelector<HTMLElement>(`[data-diff-file-path="${CSS.escape(path)}"]`);
+
+async function fileRow(path: string) {
+  return page.elementLocator(
+    await vi.waitFor(() => {
+      const el = queryFileRow(path);
+      if (!el) throw new Error(`No diff row for ${path}`);
+      return el;
+    }),
+  );
+}
 
 function preview(): ReviewDiffPreviewResult {
   return {
@@ -318,15 +333,45 @@ it("opens a repository-relative file from a nested project without a remote", as
     }),
   );
   useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
+  await using _screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+    </RegistryContext.Provider>,
+  );
+  await userEvent.click(await fileRow(path));
+  expect(
+    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),
+  ).toMatchObject({ activeSurfaceId: "file:back\\slash.txt" });
+});
+
+it("lists changed files as compact rows with a name, its folder, counts and a status square", async () => {
+  using context = setup("origin/orphan");
+  state.thread = { ...state.thread!, worktreePath: null };
+  const metadata = preview();
+  const source = {
+    ...metadata.sources[0]!,
+    files: [{ path: "src/components/Button.tsx", previousPath: null, additions: 12, deletions: 3 }],
+  };
+  state.previews.set("main", Atom.make(AsyncResult.success({ ...metadata, sources: [source] })));
+  useDiffPanelStore.getState().selectBranchBaseRef(context.threadRef, "main");
   await using screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
     </RegistryContext.Provider>,
   );
-  await userEvent.click(screen.getByText(path, { exact: true }));
+  const name = screen.getByText("Button.tsx", { exact: true });
+  await expect.element(name).toBeVisible();
+  await expect.element(screen.getByText("src/components", { exact: true })).toBeVisible();
+  await expect
+    .element(screen.getByRole("group", { name: "12 additions, 3 deletions" }).last())
+    .toBeVisible();
+  await expect.element(screen.getByRole("img", { name: "Modified" })).toBeVisible();
+  const shadow = name.element().closest("diffs-container")!.shadowRoot!;
   expect(
-    selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),
-  ).toMatchObject({ activeSurfaceId: "file:back\\slash.txt" });
+    shadow.querySelector<HTMLElement>("[data-diffs-header]")!.getBoundingClientRect().height,
+  ).toBe(22);
+  expect(getComputedStyle(shadow.querySelector("[data-change-icon]")!).display).toBe("none");
+  expect(getComputedStyle(shadow.querySelector("[data-title]")!).display).toBe("none");
 });
 
 // The file panel reads below the thread's folder; anything else goes to the editor.
@@ -358,14 +403,14 @@ it.each([
     }),
   );
   useDiffPanelStore.getState().selectGitScope(context.threadRef, "unstaged");
-  await using screen = await render(
+  await using _screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
         <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
       </div>
     </RegistryContext.Provider>,
   );
-  await userEvent.click(screen.getByText(path, { exact: true }));
+  await userEvent.click(await fileRow(path));
   const { activeSurfaceId } = selectThreadRightPanelState(
     useRightPanelStore.getState().byThreadKey,
     context.threadRef,
@@ -432,14 +477,14 @@ it.each([
     );
   }
   useDiffPanelStore.getState().selectGitScope(context.threadRef, "unstaged");
-  await using screen = await render(
+  await using _screen = await render(
     <RegistryContext.Provider value={context.registry}>
       <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
         <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
       </div>
     </RegistryContext.Provider>,
   );
-  await expect.element(screen.getByText(path, { exact: true })).toBeVisible();
+  await expect.element(await fileRow(path)).toBeVisible();
   const readsBeforeCommit = reads;
   // The commit leaves nothing uncommitted, and status says so.
   context.registry.set(status, dirty(0));
@@ -468,12 +513,12 @@ it("explains a branch diff whose only changes are hidden test files", async () =
       </div>
     </RegistryContext.Provider>,
   );
-  await expect.element(screen.getByText(path, { exact: true })).toBeVisible();
+  await expect.element(await fileRow(path)).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Hide test files", exact: true }));
-  await expect.element(screen.getByText(path, { exact: true })).not.toBeInTheDocument();
+  await vi.waitFor(() => expect(queryFileRow(path)).toBeNull());
   await expect.element(screen.getByText("1 test file hidden", { exact: true })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Show test files", exact: true }));
-  await expect.element(screen.getByText(path, { exact: true })).toBeVisible();
+  await expect.element(await fileRow(path)).toBeVisible();
 });
 
 it.each([false, true])(
@@ -751,7 +796,7 @@ it("opens a tool call diff expanded and uses the path its agent recorded", async
   await expect
     .element(screen.getByRole("button", { name: "Collapse src/a.ts", exact: true }))
     .toHaveAttribute("aria-expanded", "true");
-  await userEvent.click(screen.getByText("src/a.ts", { exact: true }));
+  await userEvent.click(await fileRow("src/a.ts"));
   await vi.waitFor(() =>
     expect(
       selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, context.threadRef),

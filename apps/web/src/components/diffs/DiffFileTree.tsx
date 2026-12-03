@@ -1,4 +1,9 @@
-import type { GitStatusEntry } from "@pierre/trees";
+import type {
+  ContextMenuItem as FileTreeContextMenuItem,
+  ContextMenuOpenContext as FileTreeContextMenuOpenContext,
+  FileTreeRowDecorationContext,
+  GitStatusEntry,
+} from "@pierre/trees";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { T, useGT } from "gt-react";
 import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
@@ -6,8 +11,10 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useTheme } from "~/hooks/useTheme";
+import { useContextMenuPointer } from "~/contextMenuSource";
 import { cn } from "~/lib/utils";
 import {
+  PIERRE_TREE_ITEM_HEIGHT,
   PIERRE_TREE_UNSAFE_CSS,
   pierreTreeStyle,
   titleClippedPierreTreeRow,
@@ -26,10 +33,16 @@ import {
   diffFileTreeModel,
   type DiffFileTreeEntry,
 } from "./diffFileTree.logic";
+import { formatCompactDiffCount } from "../chat/DiffStatLabel";
 import { diffFileTreePositions } from "@t3tools/client-runtime/diff-file-order";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 export type { DiffFileTreeEntry } from "./diffFileTree.logic";
+
+const DIFF_FILE_TREE_UNSAFE_CSS = `${PIERRE_TREE_UNSAFE_CSS}
+  [data-item-section='decoration'] { flex: none; font-family: var(--font-mono); font-size: 11px; font-variant-numeric: tabular-nums; }
+  [data-item-type='folder'] > [data-item-section='git'] { visibility: hidden; }
+`;
 
 interface DiffFileTreeProps {
   readonly entries: ReadonlyArray<DiffFileTreeEntry>;
@@ -40,6 +53,11 @@ interface DiffFileTreeProps {
   readonly headerAccessory?: ReactNode;
   readonly footer?: ReactNode;
   readonly className?: string;
+  /** Right-click on a row; folders come without a trailing slash. */
+  readonly onEntryContextMenu?: (
+    target: { readonly path: string; readonly kind: "file" | "directory" },
+    position: { readonly x: number; readonly y: number },
+  ) => void;
 }
 
 export function DiffFileTree({
@@ -51,6 +69,7 @@ export function DiffFileTree({
   headerAccessory,
   footer,
   className,
+  onEntryContextMenu,
 }: DiffFileTreeProps) {
   const gt = useGT();
   const { resolvedTheme } = useTheme();
@@ -67,6 +86,33 @@ export function DiffFileTree({
       update: (nextPositions: ReadonlyMap<string, number>) => {
         currentPositions = nextPositions;
       },
+    };
+  });
+  const lineCounts = new Map<string, { additions: number; deletions: number }>();
+  for (const { path, additions, deletions } of entries) {
+    if (additions === undefined && deletions === undefined) continue;
+    const key = presented.modelPath(path);
+    for (const target of [key, ...collectDirectoryPaths([key])]) {
+      const current = lineCounts.get(target) ?? { additions: 0, deletions: 0 };
+      current.additions += additions ?? 0;
+      current.deletions += deletions ?? 0;
+      lineCounts.set(target, current);
+    }
+  }
+  const lineCountsKey = JSON.stringify([...lineCounts]);
+  const renderLineCounts = useStableCallback(({ item }: FileTreeRowDecorationContext) => {
+    const counts = lineCounts.get(item.path);
+    if (!counts) return null;
+    const additions = `+${formatCompactDiffCount(counts.additions)}`;
+    const deletions = `-${formatCompactDiffCount(counts.deletions)}`;
+    return {
+      text: `${additions} ${deletions}`,
+      title: gt`${{ additions: counts.additions }} additions, ${{ deletions: counts.deletions }} deletions`,
+      parts: [
+        { text: additions, color: "var(--diff-addition-foreground)" },
+        { text: " " },
+        { text: deletions, color: "var(--diff-deletion-foreground)" },
+      ],
     };
   });
   const gitStatus: ReadonlyArray<GitStatusEntry> = entries.map((entry) => ({
@@ -89,21 +135,57 @@ export function DiffFileTree({
     }
   });
 
+  const contextMenuPointer = useContextMenuPointer();
+  const handleContextMenuOpen = useStableCallback(
+    (item: FileTreeContextMenuItem, context: FileTreeContextMenuOpenContext) => {
+      const anchor = context.anchorElement.getBoundingClientRect();
+      const { pointerIsFresh, position } = contextMenuPointer.resolve({
+        x: anchor.left,
+        y: anchor.bottom,
+      });
+      context.close({ restoreFocus: !pointerIsFresh });
+      if (!onEntryContextMenu) return;
+      onEntryContextMenu(
+        item.kind === "directory"
+          ? { path: item.path.replace(/\/$/, ""), kind: "directory" }
+          : { path: presented.selectionPath(item.path), kind: "file" },
+        position,
+      );
+    },
+  );
+
   const { model } = useFileTree({
+    ...(onEntryContextMenu
+      ? {
+          composition: {
+            contextMenu: {
+              triggerMode: "right-click" as const,
+              onOpen: handleContextMenuOpen,
+            },
+          },
+        }
+      : {}),
     density: "compact",
+    itemHeight: PIERRE_TREE_ITEM_HEIGHT,
     flattenEmptyDirectories: true,
     initialExpansion: "open",
     icons,
     onSelectionChange: handleSelectionChange,
     paths: [],
+    renderRowDecoration: renderLineCounts,
     search: false,
     sort: ordering.sort,
-    unsafeCSS: PIERRE_TREE_UNSAFE_CSS,
+    unsafeCSS: DIFF_FILE_TREE_UNSAFE_CSS,
   });
   const allDirectoriesExpanded = useSyncExternalStore(
     (listener) => subscribeOncePerTask(model, listener),
     () => areAllDirectoriesExpanded(model, directoryPaths),
   );
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- makes the imperative Pierre tree repaint row decorations when line counts change
+  useEffect(() => {
+    if (lineCountsKey) model.setComposition(model.getComposition());
+  }, [lineCountsKey, model]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes the icon set into the imperative Pierre file tree model
   useEffect(() => {
@@ -229,6 +311,7 @@ export function DiffFileTree({
       <FileTree
         model={model}
         aria-label={ariaLabel}
+        onContextMenuCapture={(event) => contextMenuPointer.capture(event)}
         onClickCapture={(event) => {
           if (
             event.defaultPrevented ||

@@ -119,6 +119,15 @@ T3CODE_IOS_PERSONAL_TEAM_BUNDLE_ID=com.example.t3code \
 vp run ios:release
 ```
 
+A fork signing with its own paid team keeps widgets and sharing by swapping the team and the bundle
+ID base (variant suffixes and the `.widgets`, `.sharing` and `group.` IDs follow):
+
+```bash
+T3CODE_IOS_TEAM_ID=ABCDE12345 \
+T3CODE_IOS_BUNDLE_ID_BASE=com.example.t3code \
+vp run ios:release
+```
+
 Build and run the local iOS preview app:
 
 ```bash

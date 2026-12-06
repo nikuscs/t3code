@@ -4,13 +4,16 @@ import { afterEach, expect, it, vi } from "vite-plus/test";
 import appleAppSiteAssociation from "../web/public/.well-known/apple-app-site-association.json";
 import assetLinks from "../web/public/.well-known/assetlinks.json";
 
+const repoEnvOverrides = vi.hoisted((): Record<string, string> => ({}));
+
 // Keep config parsing independent of local env files and build credentials.
 vi.mock("../../scripts/lib/public-config.ts", () => ({
-  loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT }),
+  loadRepoEnv: () => ({ APP_VARIANT: process.env.APP_VARIANT, ...repoEnvOverrides }),
 }));
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  for (const key of Object.keys(repoEnvOverrides)) delete repoEnvOverrides[key];
 });
 
 async function loadConfig(variant: string | undefined) {
@@ -42,4 +45,17 @@ it.each([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
   expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+});
+
+it("signs every iOS identity with the overridden team and bundle ID base", async () => {
+  repoEnvOverrides.T3CODE_IOS_BUNDLE_ID_BASE = "com.example.t3code";
+  repoEnvOverrides.T3CODE_IOS_TEAM_ID = "TEAM123456";
+  const config = await loadConfig("preview");
+  expect(config.ios?.bundleIdentifier).toBe("com.example.t3code.preview");
+  expect(config.ios?.appleTeamId).toBe("TEAM123456");
+  expect(config.ios?.entitlements?.["keychain-access-groups"]).toEqual([
+    "$(AppIdentifierPrefix)com.example.t3code.preview",
+  ]);
+  expect(JSON.stringify(config.plugins)).toContain('"group.com.example.t3code.preview"');
+  expect(config.android?.package).toBe("com.t3tools.t3code.preview");
 });

@@ -7,6 +7,12 @@ import { useAppearancePreferences } from "../settings/appearance/AppearancePrefe
 import { useNativeReviewDiffHighlighting } from "./useNativeReviewDiffHighlighting";
 import { buildNativeReviewTokensResetKey } from "./reviewDiffBridgeKeys";
 import { useUniwindTheme } from "../../lib/useUniwindTheme";
+import { markdownFileIconSource, markdownIconAssetUri } from "../../lib/markdownFileIcons";
+import { resolveMarkdownFileIcon } from "../../lib/markdownLinks";
+
+function fileHeaderIconUri(path: string): string | undefined {
+  return markdownIconAssetUri(markdownFileIconSource(resolveMarkdownFileIcon(path)));
+}
 
 export function useNativeReviewDiffBridge(input: {
   readonly threadKey: string | null;
@@ -42,7 +48,17 @@ export function useNativeReviewDiffBridge(input: {
     [appTheme, scheme, themeId],
   );
   const collapsedFileIdsSet = useMemo(() => new Set(collapsedFileIds), [collapsedFileIds]);
-  const rowsJson = useMemo(() => JSON.stringify(data.rows), [data.rows]);
+  const rowsJson = useMemo(
+    () =>
+      JSON.stringify(
+        data.rows.map((row) =>
+          row.kind === "file" && row.filePath !== undefined
+            ? { ...row, iconUri: fileHeaderIconUri(row.filePath) }
+            : row,
+        ),
+      ),
+    [data.rows],
+  );
   const collapsedFileIdsJson = useMemo(() => JSON.stringify(collapsedFileIds), [collapsedFileIds]);
   const viewedFileIdsJson = useMemo(() => JSON.stringify(viewedFileIds), [viewedFileIds]);
   const selectedRowIdsJson = useMemo(() => JSON.stringify(selectedRowIds), [selectedRowIds]);

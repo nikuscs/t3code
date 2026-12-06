@@ -5,7 +5,7 @@ import { formatDiffCount } from "@t3tools/client-runtime/diff-count";
 import { LegendList } from "@legendapp/list/react-native";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AppBar } from "../../components/ui/AppBar";
-import type { AppBarMenuItem } from "../../components/ui/AppBar.types";
+import type { AppBarAction, AppBarMenuItem } from "../../components/ui/AppBar.types";
 import type { ReviewSectionItem } from "./reviewModel";
 import { useReviewHeaderPresentation } from "./useReviewHeaderPresentation";
 import { T, useGT, Var, plural, part as gtPart } from "gt-react-native";
@@ -71,6 +71,9 @@ function ReviewHeader(
     readonly fileFilter: ReturnType<typeof useHideTestFilesPreference>;
     readonly onSelectSection: (sectionId: string) => void;
     readonly onReturnToThread: () => void;
+    /** Null while the section has no files to fold. */
+    readonly allFilesCollapsed: boolean | null;
+    readonly onSetAllFilesExpanded: (expanded: boolean) => void;
   },
 ) {
   const { toggleAuxiliaryPane } = useAdaptiveWorkspaceLayout();
@@ -93,8 +96,23 @@ function ReviewHeader(
       onBack={props.onReturnToThread}
       hideBottomBorder
       backInSplitView={{ accessibilityLabel: gt`Back to chat`, icon: "chevron.left" }}
-      actions={
-        props.showChangedFilesToggle
+      actions={[
+        ...(props.allFilesCollapsed === null
+          ? []
+          : ([
+              props.allFilesCollapsed
+                ? {
+                    accessibilityLabel: gt`Expand all files`,
+                    icon: { ios: "rectangle.expand.vertical", android: "keyboard_arrow_down" },
+                    onPress: () => props.onSetAllFilesExpanded(true),
+                  }
+                : {
+                    accessibilityLabel: gt`Collapse all files`,
+                    icon: { ios: "rectangle.compress.vertical", android: "keyboard_arrow_up" },
+                    onPress: () => props.onSetAllFilesExpanded(false),
+                  },
+            ] satisfies AppBarAction[])),
+        ...(props.showChangedFilesToggle
           ? [
               {
                 accessibilityLabel: panes.auxiliaryPaneVisible
@@ -103,10 +121,10 @@ function ReviewHeader(
                 icon: "sidebar.right",
                 selected: panes.auxiliaryPaneVisible,
                 onPress: toggleAuxiliaryPane,
-              },
+              } satisfies AppBarAction,
             ]
-          : undefined
-      }
+          : []),
+      ]}
       menus={[
         ...(presentation.gitMenu ? [presentation.gitMenu] : []),
         ...(props.showSectionToolbar
@@ -514,6 +532,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
       : undefined,
   });
   const { collapsedFileIds, toggleExpandedFile, toggleViewedFile, viewedFileIds } = fileVisibility;
+  const collapsedFileIdSet = new Set(collapsedFileIds);
+  const allReviewFilesCollapsed = reviewFiles.every((file) => collapsedFileIdSet.has(file.id));
   const commentSelection = useReviewCommentSelectionController({
     environmentId,
     threadId,
@@ -740,6 +760,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
         onRefresh={handlePullToRefresh}
         onSelectSection={selectSection}
         onReturnToThread={handleReturnToThread}
+        allFilesCollapsed={reviewFiles.length === 0 ? null : allReviewFilesCollapsed}
+        onSetAllFilesExpanded={fileVisibility.setAllFilesExpanded}
       />
 
       <ScreenContent>

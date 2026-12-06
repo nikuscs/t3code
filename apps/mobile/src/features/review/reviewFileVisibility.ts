@@ -128,6 +128,19 @@ export function useReviewFileVisibility(input: {
     [expansionKeys, files, sectionExpansionKeys, sectionId, threadKey],
   );
 
+  const setAllFilesExpanded = useCallback(
+    (expanded: boolean) => {
+      if (!threadKey || !sectionId) {
+        return;
+      }
+
+      updateReviewExpandedFileIds(threadKey, sectionId, (existing = sectionExpansionKeys) =>
+        withStoredOutsideView(expansionKeys, existing, expanded ? expansionKeys : []),
+      );
+    },
+    [expansionKeys, sectionExpansionKeys, sectionId, threadKey],
+  );
+
   const toggleViewedFile = useCallback(
     (fileId: string) => {
       if (!threadKey || !sectionId) {
@@ -162,6 +175,7 @@ export function useReviewFileVisibility(input: {
     viewedFileIds,
     collapsedFileIds,
     toggleExpandedFile,
+    setAllFilesExpanded,
     toggleViewedFile,
   };
 }

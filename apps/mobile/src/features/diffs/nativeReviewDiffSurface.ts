@@ -41,6 +41,8 @@ export interface NativeReviewDiffRow {
     | "rename-changed";
   readonly additions?: number;
   readonly deletions?: number;
+  /** File-type icon for a file header row. */
+  readonly iconUri?: string;
   readonly text?: string;
   readonly content?: string;
   readonly change?: "context" | "add" | "delete";

@@ -10,6 +10,8 @@ private struct ReviewDiffNativeRow: Decodable, Sendable {
   let changeType: String?
   let additions: Int?
   let deletions: Int?
+  /** The file-type icon drawn in a file header: a bundled file URL or a dev server URL. */
+  let iconUri: String?
   let text: String?
   let content: String?
   let change: String?
@@ -1037,6 +1039,8 @@ private enum ReviewDiffHorizontalPanKind {
 
 private struct ReviewDiffFileHeaderPathLayout {
   let displayPath: String
+  /** UTF-16 length of the file name that leads `displayPath`; the directory after it is muted. */
+  let emphasizedLength: Int
   let rect: CGRect
 }
 
@@ -1196,6 +1200,8 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       setNeedsDisplayForVisibleBounds()
     }
   }
+  private var fileIconImages: [String: UIImage] = [:]
+  private var fileIconLoadsInFlight: Set<String> = []
   var selectedRowIds: Set<String> = [] {
     didSet {
       setNeedsDisplayForVisibleBounds()
@@ -2212,7 +2218,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
       collapsed: collapsedFileIds.contains(fileId)
     )
 
-    drawFileIcon(rect: interactiveRects.icon, changeType: row.changeType)
+    drawFileIcon(rect: interactiveRects.icon, row: row)
 
     drawViewedCheckbox(rect: interactiveRects.checkbox, checked: viewedFileIds.contains(fileId))
 
@@ -2238,12 +2244,11 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
 
     let pathLayout = fileHeaderPathLayout(for: row, cardRect: cardRect)
     let pathOffset = horizontalOffset(for: resolvedFileId(for: row), kind: .fileHeaderPath)
-    drawSingleLineText(
-      pathLayout.displayPath,
-      rect: pathLayout.rect,
-      color: theme.text,
-      font: fileHeaderFont,
-      horizontalOffset: pathOffset
+    drawFileHeaderPath(
+      pathLayout,
+      nameColor: fileHeaderNameColor(row.changeType),
+      horizontalOffset: pathOffset,
+      context: context
     )
     drawFileHeaderPathScrollFade(row, pathRect: pathLayout.rect, horizontalOffset: pathOffset, context: context)
   }
@@ -2370,17 +2375,26 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     let interactiveRects = fileHeaderInteractiveRects(for: row, cardRect: cardRect)
 
     let countsX = interactiveRects.checkbox.minX - 10 - fileHeaderCounts(for: row).width
-    let pathX = interactiveRects.icon.maxX + 10
-    let pathWidth = max(CGFloat(24), countsX - pathX - 12)
+    let pathX = interactiveRects.icon.maxX + 8
+    let pathWidth = max(CGFloat(24), countsX - pathX - 10)
     let displayPath: String
+    let emphasizedLength: Int
     if let previousPath = row.previousPath, previousPath != row.filePath, let filePath = row.filePath {
       displayPath = "\(previousPath) -> \(filePath)"
+      emphasizedLength = (displayPath as NSString).length
     } else {
-      displayPath = row.filePath ?? ""
+      // The name leads, as on desktop; its folder follows muted.
+      let path = row.filePath ?? ""
+      let separator = path.lastIndex(of: "/")
+      let name = separator.map { String(path[path.index(after: $0)...]) } ?? path
+      let directory = separator.map { String(path[..<$0]) } ?? ""
+      displayPath = directory.isEmpty ? name : "\(name)  \(directory)"
+      emphasizedLength = (name as NSString).length
     }
 
     return ReviewDiffFileHeaderPathLayout(
       displayPath: displayPath,
+      emphasizedLength: emphasizedLength,
       rect: CGRect(x: pathX, y: centerY - 10, width: pathWidth, height: 20)
     )
   }
@@ -2391,9 +2405,9 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
   ) -> ReviewDiffFileHeaderInteractiveRects {
     let centerY = cardRect.midY
     let horizontalPadding = style.fileHeaderHorizontalPadding
-    let chevronRect = CGRect(x: cardRect.minX + horizontalPadding, y: centerY - 10, width: 20, height: 20)
-    let iconRect = CGRect(x: chevronRect.maxX + 8, y: centerY - 10, width: 20, height: 20)
-    let checkboxRect = CGRect(x: cardRect.maxX - horizontalPadding - 20, y: centerY - 10, width: 20, height: 20)
+    let chevronRect = CGRect(x: cardRect.minX + horizontalPadding, y: centerY - 7, width: 14, height: 14)
+    let iconRect = CGRect(x: chevronRect.maxX + 4, y: centerY - 8, width: 16, height: 16)
+    let checkboxRect = CGRect(x: cardRect.maxX - horizontalPadding - 16, y: centerY - 8, width: 16, height: 16)
     let checkboxHitMinX = checkboxRect.minX - 14
     return ReviewDiffFileHeaderInteractiveRects(
       chevron: chevronRect,
@@ -2421,19 +2435,95 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
     }
   }
 
-  private func drawFileIcon(rect: CGRect, changeType: String?) {
+  private func fileHeaderNameColor(_ changeType: String?) -> UIColor {
+    switch changeType {
+    case "new":
+      return theme.addText
+    case "deleted":
+      return theme.deleteText
+    default:
+      return theme.text
+    }
+  }
+
+  private func drawFileHeaderPath(
+    _ layout: ReviewDiffFileHeaderPathLayout,
+    nameColor: UIColor,
+    horizontalOffset: CGFloat,
+    context: CGContext
+  ) {
+    let text = NSMutableAttributedString(
+      string: layout.displayPath,
+      attributes: [.font: fileHeaderFont, .foregroundColor: theme.mutedText, .ligature: 0]
+    )
+    text.addAttribute(
+      .foregroundColor,
+      value: nameColor,
+      range: NSRange(location: 0, length: min(layout.emphasizedLength, text.length))
+    )
+    context.saveGState()
+    context.clip(to: layout.rect)
+    text.draw(at: CGPoint(
+      x: layout.rect.minX - horizontalOffset,
+      y: layout.rect.midY - fileHeaderFont.lineHeight / 2
+    ))
+    context.restoreGState()
+  }
+
+  private func fileIconImage(for row: ReviewDiffNativeRow) -> UIImage? {
+    guard let uri = row.iconUri, !uri.isEmpty else {
+      return nil
+    }
+    if let image = fileIconImages[uri] {
+      return image
+    }
+    guard let url = URL(string: uri) else {
+      return nil
+    }
+    if url.isFileURL {
+      let image = UIImage(contentsOfFile: url.path)
+      fileIconImages[uri] = image
+      return image
+    }
+    // Dev builds serve assets from Metro; draw the fallback until the icon arrives.
+    guard !fileIconLoadsInFlight.contains(uri) else {
+      return nil
+    }
+    fileIconLoadsInFlight.insert(uri)
+    URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
+      let image = data.flatMap { UIImage(data: $0, scale: 3) }
+      DispatchQueue.main.async {
+        guard let self else { return }
+        self.fileIconLoadsInFlight.remove(uri)
+        guard let image else { return }
+        self.fileIconImages[uri] = image
+        self.setNeedsDisplayForVisibleBounds()
+      }
+    }.resume()
+    return nil
+  }
+
+  private func drawFileIcon(rect: CGRect, row: ReviewDiffNativeRow) {
+    if let image = fileIconImage(for: row) {
+      image.draw(in: rect)
+      return
+    }
+    drawFileStatusIcon(rect: rect.insetBy(dx: 1, dy: 1), changeType: row.changeType)
+  }
+
+  private func drawFileStatusIcon(rect: CGRect, changeType: String?) {
     let color = fileStatusColor(changeType)
-    let outerPath = UIBezierPath(roundedRect: rect, cornerRadius: 6)
+    let outerPath = UIBezierPath(roundedRect: rect, cornerRadius: 4)
     color.setStroke()
-    outerPath.lineWidth = 2
+    outerPath.lineWidth = 1.5
     outerPath.stroke()
 
     if isRenameChange(changeType) {
-      drawRenameChevronIcon(rect: rect.insetBy(dx: 4.5, dy: 5), color: color)
+      drawRenameChevronIcon(rect: rect.insetBy(dx: 3, dy: 3.5), color: color)
       return
     }
 
-    let dotRect = CGRect(x: rect.midX - 3, y: rect.midY - 3, width: 6, height: 6)
+    let dotRect = CGRect(x: rect.midX - 2, y: rect.midY - 2, width: 4, height: 4)
     color.setFill()
     UIBezierPath(ovalIn: dotRect).fill()
   }
@@ -2449,7 +2539,7 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
 
     context.saveGState()
     context.setStrokeColor(color.cgColor)
-    context.setLineWidth(2)
+    context.setLineWidth(1.5)
     context.setLineCap(.round)
     context.setLineJoin(.round)
     if collapsed {
@@ -2495,13 +2585,13 @@ private final class ReviewDiffContentView: UIView, UIGestureRecognizerDelegate {
   }
 
   private func drawViewedCheckbox(rect: CGRect, checked: Bool) {
-    let path = UIBezierPath(roundedRect: rect, cornerRadius: 6)
+    let path = UIBezierPath(roundedRect: rect, cornerRadius: 4)
     if checked {
       theme.hunkText.setFill()
       path.fill()
     }
     (checked ? theme.hunkText : theme.mutedText).setStroke()
-    path.lineWidth = 1.8
+    path.lineWidth = 1.5
     path.stroke()
 
     guard checked, let context = UIGraphicsGetCurrentContext() else {

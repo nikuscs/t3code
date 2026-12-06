@@ -69,3 +69,15 @@ it("keeps files the reader left open expanded when the section's diff changes", 
   );
   expect(collapsedPaths).not.toContain("b.ts");
 });
+
+it("collapses and expands every file in view at once, leaving files outside the view alone", () => {
+  stored.expanded = undefined;
+  const section = files(patch("a.ts", "one") + patch("b.ts", "two") + patch("c.ts", "three"));
+  const inView = section.slice(0, 2);
+  visibility(inView, section).setAllFilesExpanded(false);
+  expect(visibility(inView, section).collapsedFileIds).toEqual(inView.map((file) => file.id));
+  expect(visibility(section).collapsedFileIds).toEqual(inView.map((file) => file.id));
+
+  visibility(inView, section).setAllFilesExpanded(true);
+  expect(visibility(section).collapsedFileIds).toEqual([]);
+});
